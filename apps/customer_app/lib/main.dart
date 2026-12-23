@@ -5,6 +5,8 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'screens/customer_login_screen.dart';
 import 'services/customer_profile_service.dart';
 import 'services/fare_config_service.dart';
+import 'services/fare_quote_service.dart';
+import 'screens/location_picker_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -136,6 +138,9 @@ class _CustomerHomeState extends State<CustomerHome> {
   final _pickup = TextEditingController();
   final _drop = TextEditingController();
   late Future<Map<String, RideFareConfig>> _fareConfigs;
+  PickedRideLocation? _pickupPoint;
+  PickedRideLocation? _dropPoint;
+  bool _quoting = false;
 
   @override
   void initState() {
@@ -150,16 +155,59 @@ class _CustomerHomeState extends State<CustomerHome> {
     super.dispose();
   }
 
-  void _searchRide() {
-    if (_pickup.text.trim().isEmpty || _drop.text.trim().isEmpty) {
-      _message('Please enter both pickup and drop locations.');
+  Future<void> _chooseLocation({required bool isPickup}) async {
+    final result = await Navigator.of(context).push<PickedRideLocation>(
+      MaterialPageRoute(builder: (_) => LocationPickerScreen(
+        title: isPickup ? 'Choose pickup' : 'Choose destination',
+      )),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      if (isPickup) {
+        _pickupPoint = result;
+        _pickup.text = result.displayName;
+      } else {
+        _dropPoint = result;
+        _drop.text = result.displayName;
+      }
+    });
+  }
+
+  Future<void> _searchRide() async {
+    if (_pickupPoint == null || _dropPoint == null) {
+      _message('Please select pickup and drop points on the map.');
       return;
     }
-    if (_pickup.text.trim().toLowerCase() == _drop.text.trim().toLowerCase()) {
-      _message('Pickup and drop locations must be different.');
-      return;
+    if (_quoting) return;
+    setState(() => _quoting = true);
+    try {
+      final category = ['bike','auto','e_rickshaw','car','taxi'][selectedRide];
+      final quote = await FareQuoteService().createQuote(
+        category: category,
+        pickup: RidePoint(latitude: _pickupPoint!.latitude, longitude: _pickupPoint!.longitude),
+        drop: RidePoint(latitude: _dropPoint!.latitude, longitude: _dropPoint!.longitude),
+      );
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Estimated ride fare'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('₹${quote.fare}', style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: emerald)),
+            const SizedBox(height: 8),
+            Text('Distance: ${(quote.distanceMeters / 1000).toStringAsFixed(1)} km'),
+            Text('Estimated time: ${(quote.durationSeconds / 60).ceil()} min'),
+            const SizedBox(height: 8),
+            const Text('Indicative quote only. Booking is not created.', style: TextStyle(fontSize: 11, color: Colors.black54)),
+          ]),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))],
+        ),
+      );
+    } catch (error) {
+      if (mounted) _message('Fare quote unavailable: ${error.toString()}');
+    } finally {
+      if (mounted) setState(() => _quoting = false);
     }
-    _message('Locations saved for your ride search. Exact route distance and final fare will appear after Google Maps Routes is configured.');
   }
   final rides = const [
     Ride('Bike', '2-wheeler', '₹30 onwards', Icons.two_wheeler, '1'),
@@ -184,11 +232,11 @@ class _CustomerHomeState extends State<CustomerHome> {
       const Text('Plan your ride',style: TextStyle(fontWeight: FontWeight.w800,fontSize: 17)),
       const SizedBox(height: 10),
       Container(padding: const EdgeInsets.all(14),decoration: BoxDecoration(color: Colors.white,borderRadius: BorderRadius.circular(16),border: Border.all(color: const Color(0xFFE5ECE7))),child: Column(children: [
-        TextField(controller: _pickup, textInputAction: TextInputAction.next, decoration: const InputDecoration(prefixIcon: Icon(Icons.my_location, color: emerald), labelText: 'Pickup location', hintText: 'Enter pickup area, landmark or address', border: InputBorder.none)),
+        TextField(controller: _pickup, readOnly: true, onTap: () => _chooseLocation(isPickup: true), decoration: const InputDecoration(prefixIcon: Icon(Icons.my_location, color: emerald), labelText: 'Pickup location', hintText: 'Tap to choose on map', border: InputBorder.none, suffixIcon: Icon(Icons.map_outlined))),
         const Divider(height: 22),
-        TextField(controller: _drop, textInputAction: TextInputAction.done, decoration: const InputDecoration(prefixIcon: Icon(Icons.location_on, color: Colors.redAccent), labelText: 'Drop location', hintText: 'Enter destination or landmark', border: InputBorder.none)),
+        TextField(controller: _drop, readOnly: true, onTap: () => _chooseLocation(isPickup: false), decoration: const InputDecoration(prefixIcon: Icon(Icons.location_on, color: Colors.redAccent), labelText: 'Drop location', hintText: 'Tap to choose on map', border: InputBorder.none, suffixIcon: Icon(Icons.map_outlined))),
         const SizedBox(height: 13),
-        SizedBox(width: double.infinity,child: FilledButton.icon(onPressed: _searchRide,icon: const Icon(Icons.search),label: const Text('Search Rides'),style: FilledButton.styleFrom(backgroundColor: emerald,padding: const EdgeInsets.symmetric(vertical: 14))))
+        SizedBox(width: double.infinity,child: FilledButton.icon(onPressed: _quoting ? null : _searchRide,icon: _quoting ? const SizedBox(width: 18,height: 18,child: CircularProgressIndicator(strokeWidth: 2,color: Colors.white)) : const Icon(Icons.search),label: Text(_quoting ? 'Calculating fare…' : 'Get Fare Estimate'),style: FilledButton.styleFrom(backgroundColor: emerald,padding: const EdgeInsets.symmetric(vertical: 14))))
       ])),
       const SizedBox(height: 20),
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween,children: [const Text('Choose your ride',style: TextStyle(fontSize: 17,fontWeight: FontWeight.w800)),TextButton(onPressed: () {},child: const Text('View all',style: TextStyle(color: emerald)))]),
