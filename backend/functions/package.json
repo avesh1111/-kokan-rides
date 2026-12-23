@@ -10,7 +10,7 @@
     "lint": "tsc --noEmit",
     "serve": "npm run build && firebase emulators:start --only functions,firestore,auth,storage",
     "deploy": "firebase deploy --only functions",
-    "test": "node --test ../../tests/storage.rules.test.cjs"
+    "test": "cd ../.. && firebase emulators:exec --only storage --project kokan-rides 'cd backend/functions && node --test ../../tests/storage.rules.test.cjs'"
   },
   "dependencies": {
     "firebase-admin": "^13.0.2",
