@@ -9,7 +9,8 @@ const _green = Color(0xFF079957);
 /// Driver application form. Requires Firebase initialization and private
 /// Storage rules before real document uploads are enabled in production.
 class DriverRegistrationScreen extends StatefulWidget {
-  const DriverRegistrationScreen({super.key});
+  const DriverRegistrationScreen({super.key, this.onSubmitted});
+  final VoidCallback? onSubmitted;
   @override
   State<DriverRegistrationScreen> createState() => _DriverRegistrationScreenState();
 }
@@ -90,6 +91,7 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
       });
       if (!mounted) return;
       _message('Application submitted. Status: ${result.data['reviewStatus'] ?? 'pending'}.');
+      widget.onSubmitted?.call();
     } on FirebaseException catch (error) {
       _message('Submission failed: ${error.message ?? error.code}');
     } catch (error) {
