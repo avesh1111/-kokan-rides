@@ -182,7 +182,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     if (_quoting) return;
     setState(() => _quoting = true);
     try {
-      final category = ['bike','auto','e_rickshaw','car','taxi'][selectedRide];
+      final category = ['bike', 'auto', 'eco'][selectedRide];
       final quote = await FareQuoteService().createQuote(
         category: category,
         pickup: RidePoint(latitude: _pickupPoint!.latitude, longitude: _pickupPoint!.longitude),
@@ -225,11 +225,9 @@ class _CustomerHomeState extends State<CustomerHome> {
     }
   }
   final rides = const [
-    Ride('Bike', '2-wheeler', '₹30 onwards', Icons.two_wheeler, '1'),
-    Ride('Auto', '3-wheeler', '₹40 onwards', Icons.electric_rickshaw, '3'),
-    Ride('E-Rickshaw', 'Electric', '₹30 onwards', Icons.airport_shuttle, '3'),
-    Ride('Car', '4–5 seats', '₹99 onwards', Icons.directions_car, '4'),
-    Ride('Taxi', 'Passenger van / tempo', '₹149 onwards', Icons.airport_shuttle, '7'),
+    Ride('Bike', 'Two-wheeler', 'Fare varies by route', Icons.two_wheeler, '1'),
+    Ride('Auto', 'Passenger auto', 'Fare varies by route', Icons.electric_rickshaw, '3'),
+    Ride('Eco', 'Electric passenger vehicles', 'Electric vehicle options', Icons.eco, 'As per vehicle'),
   ];
 
   @override
@@ -260,7 +258,7 @@ class _CustomerHomeState extends State<CustomerHome> {
         return InkWell(onTap: ()=>setState(()=>selectedRide=index),borderRadius: BorderRadius.circular(14),child: Container(padding: const EdgeInsets.all(12),decoration: BoxDecoration(color: Colors.white,borderRadius: BorderRadius.circular(14),border: Border.all(color: chosen?emerald:const Color(0xFFE5ECE7),width: chosen?1.7:1)),child: Column(crossAxisAlignment: CrossAxisAlignment.start,children: [Row(children: [Icon(ride.icon,color: ink,size: 26),const Spacer(),if(chosen)const Icon(Icons.check_circle,color: emerald,size: 18)]),const Spacer(),Text(ride.name,style: const TextStyle(fontWeight: FontWeight.w800,fontSize: 13)),Text(ride.subtitle,style: const TextStyle(fontSize: 9,color: Colors.grey)),const SizedBox(height: 4),FutureBuilder<Map<String, RideFareConfig>>(
   future: _fareConfigs,
   builder: (context, snapshot) {
-    final config = snapshot.data?[['bike','auto','e_rickshaw','car','taxi'][index]];
+    final config = snapshot.data?[['bike', 'auto', 'eco'][index]];
     final label = config == null
       ? 'Fare not configured'
       : 'Min ₹${config.minimumFare.toStringAsFixed(0)} · ₹${config.perKm.toStringAsFixed(1)}/km';
