@@ -428,6 +428,56 @@ export const setDriverAccountStatus = onCall(async (request) => {
  * The client supplies coordinates only; distance, duration and price are
  * calculated here and must never be trusted from the client.
  */
+
+export const searchRidePlaces = onCall({ secrets: [googleMapsServerKey] }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const query = requiredString(request.data?.query, "query");
+  if (query.length < 2 || query.length > 120) {
+    throw new HttpsError("invalid-argument", "Search must contain 2 to 120 characters.");
+  }
+  const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": googleMapsServerKey.value(),
+      "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.types"
+    },
+    body: JSON.stringify({
+      textQuery: query,
+      languageCode: "en",
+      regionCode: "IN",
+      maxResultCount: 8
+    })
+  });
+  if (!response.ok) {
+    throw new HttpsError("unavailable", "Place search is temporarily unavailable.");
+  }
+  const data = await response.json() as {
+    places?: Array<{
+      id?: string;
+      displayName?: { text?: string };
+      formattedAddress?: string;
+      location?: { latitude?: number; longitude?: number };
+      types?: string[];
+    }>
+  };
+  return {
+    places: (data.places ?? []).flatMap((place) => {
+      const latitude = place.location?.latitude;
+      const longitude = place.location?.longitude;
+      if (!place.id || typeof latitude !== "number" || typeof longitude !== "number") return [];
+      return [{
+        placeId: place.id,
+        name: place.displayName?.text ?? "Unnamed place",
+        address: place.formattedAddress ?? "",
+        latitude,
+        longitude,
+        isRailwayStation: (place.types ?? []).some((type) => type.includes("train_station") || type.includes("transit_station"))
+      }];
+    })
+  };
+});
+
 export const createFareQuote = onCall(
   { secrets: [googleMapsServerKey] },
   async (request) => {
