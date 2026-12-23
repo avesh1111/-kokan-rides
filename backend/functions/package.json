@@ -10,7 +10,7 @@
     "lint": "tsc --noEmit",
     "serve": "npm run build && firebase emulators:start --only functions,firestore,auth,storage",
     "deploy": "firebase deploy --only functions",
-    "test": "cd ../.. && firebase emulators:exec --only storage --project kokan-rides 'cd backend/functions && node --test ../../tests/storage.rules.test.cjs'"
+    "test": "cd ../.. && firebase emulators:exec --only auth,functions,firestore,storage --project kokan-rides 'cd backend/functions && node --test ../../tests/driver-application.function.test.cjs'"
   },
   "dependencies": {
     "firebase-admin": "^13.0.2",
@@ -19,6 +19,8 @@
   "devDependencies": {
     "typescript": "^5.7.3",
     "@firebase/rules-unit-testing": "^4.0.1",
-    "firebase": "^11.1.0"
+    "firebase": "^11.1.0",
+    "firebase-admin": "^13.0.2",
+    "firebase-functions-test": "^3.4.1"
   }
 }
