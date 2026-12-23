@@ -252,6 +252,73 @@ export const setDriverApproval = onCall(async (request) => {
   return { ok: true, driverUid, decision };
 });
 
+export const listDriverManagement = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("driverApplications")
+    .orderBy("updatedAt", "desc")
+    .limit(200)
+    .get();
+  return {
+    drivers: snapshot.docs.map((doc) => {
+      const data = doc.data();
+      return {
+        id: doc.id,
+        name: typeof data.driverName === "string" ? data.driverName : "Unknown driver",
+        phone: typeof data.phoneNumber === "string" ? data.phoneNumber : "",
+        category: typeof data.category === "string" ? data.category : "",
+        vehicle: typeof data.vehicleNumber === "string" ? data.vehicleNumber : "",
+        vehicleModel: typeof data.vehicleModel === "string" ? data.vehicleModel : "",
+        reviewStatus: typeof data.reviewStatus === "string" ? data.reviewStatus : "pending",
+        accountStatus: typeof data.accountStatus === "string" ? data.accountStatus : "active",
+        updatedAt: data.updatedAt?.toMillis?.() ?? null
+      };
+    })
+  };
+});
+
+export const setDriverAccountStatus = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const driverUid = requiredString(request.data?.driverUid, "driverUid");
+  const status = request.data?.status;
+  if (status !== "active" && status !== "suspended") {
+    throw new HttpsError("invalid-argument", "Account status must be active or suspended.");
+  }
+  const reason = requiredString(request.data?.reason, "reason");
+  if (reason.length > 500) {
+    throw new HttpsError("invalid-argument", "Reason is too long.");
+  }
+
+  const driverRef = db.collection("driverApplications").doc(driverUid);
+  const userRef = db.collection("users").doc(driverUid);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async (tx) => {
+    const driverSnap = await tx.get(driverRef);
+    if (!driverSnap.exists) throw new HttpsError("not-found", "Driver application was not found.");
+    if (driverSnap.get("reviewStatus") !== "approved") {
+      throw new HttpsError("failed-precondition", "Only approved drivers can be activated or suspended.");
+    }
+    tx.set(driverRef, {
+      accountStatus: status,
+      accountStatusReason: reason,
+      accountStatusChangedBy: adminUid,
+      accountStatusChangedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    tx.set(userRef, {
+      driverAccountStatus: status,
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    tx.create(auditRef, {
+      actorUid: adminUid,
+      action: status === "suspended" ? "driver_suspended" : "driver_reactivated",
+      targetUid: driverUid,
+      reason,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, driverUid, status };
+});
+
 export const publishFareConfig = onCall(async (request) => {
   const adminUid = requireAdmin(request);
   const category = request.data?.category as RideCategory;
