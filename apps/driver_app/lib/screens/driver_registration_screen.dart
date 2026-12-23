@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:file_picker/file_picker.dart';
@@ -100,19 +100,9 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
   }
 
   Future<String> _currentUid() async {
-    // Auth is checked by the callable. This import-free access avoids keeping
-    // any user-supplied UID in the form.
-    final auth = await _functions.app.options.projectId;
-    if (auth.isEmpty) throw StateError('Firebase project is not configured.');
-    // Firebase Storage path UID must come from the authenticated Firebase user.
-    return _uidFromAuth();
-  }
-
-  String _uidFromAuth() {
-    // FirebaseAuth is imported lazily in the next revision if the host wiring
-    // requires it. Keep this placeholder explicit rather than accepting a UID
-    // from the user.
-    throw StateError('Firebase Authentication user lookup must be wired before uploads are enabled.');
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('Please sign in before submitting your application.');
+    return user.uid;
   }
 
   String _contentType(String name) {
