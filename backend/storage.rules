@@ -1,7 +1,50 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    // Private by default. Add narrowly scoped, claim-checked paths before launch.
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+
+    function validDocumentType(fileName) {
+      return fileName.matches('^(aadhaar|drivingLicense|vehicleRc|vehiclePhoto)_[0-9]+_[A-Za-z0-9._-]{1,180}$');
+    }
+
+    function validDocumentContent(fileName) {
+      return request.resource.size > 0
+        && request.resource.size <= 8 * 1024 * 1024
+        && request.resource.contentType.matches('application/pdf|image/jpeg|image/png')
+        && (
+          !fileName.matches('^vehiclePhoto_.*')
+          || request.resource.contentType.matches('image/jpeg|image/png')
+        );
+    }
+
+    match /driverDocuments/{driverUid}/{fileName} {
+      // A driver can upload only into their own private folder.
+      // Create-only prevents replacing an already-submitted document.
+      allow create: if signedIn()
+        && request.auth.uid == driverUid
+        && validDocumentType(fileName)
+        && validDocumentContent(fileName);
+
+      // Drivers can inspect their own uploaded files; admins with the
+      // server-assigned custom claim can inspect any driver's documents.
+      allow get: if signedIn()
+        && (request.auth.uid == driverUid || isAdmin());
+
+      // No client-side list access. Admin review should use exact object paths.
+      allow list: if false;
+
+      // No client update/delete. A controlled retention workflow must use
+      // trusted Admin SDK code after audit and policy checks.
+      allow update, delete: if false;
+    }
+
+    // Everything else remains closed.
     match /{allPaths=**} {
       allow read, write: if false;
     }
