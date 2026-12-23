@@ -463,6 +463,9 @@ export const assignScheduledRideDriver = onCall(async (request) => {
       createdAt: FieldValue.serverTimestamp()
     });
   });
+  await sendUserPush(driverUid, "New scheduled ride assigned", "Open Kokan Rides Driver to review and respond.", {
+    type: "scheduled_ride_assigned", rideId
+  });
   return { ok: true, rideId, driverUid, status: "driver_assigned" };
 });
 
@@ -511,10 +514,12 @@ export const respondToScheduledRideAssignment = onCall(async (request) => {
   const reason = typeof request.data?.reason === "string" ? request.data.reason.trim().slice(0, 300) : "";
   const rideRef = db.collection("rides").doc(rideId);
   const auditRef = db.collection("rideAuditLogs").doc();
+  let customerUid = "";
   await db.runTransaction(async (tx) => {
     const rideSnap = await tx.get(rideRef);
     if (!rideSnap.exists) throw new HttpsError("not-found", "Scheduled ride was not found.");
     const ride = rideSnap.data()!;
+    customerUid = typeof ride.customerUid === "string" ? ride.customerUid : "";
     if (ride.driverUid !== driverUid || ride.bookingType !== "scheduled" || ride.status !== "driver_assigned") {
       throw new HttpsError("permission-denied", "This assignment is not available to your account.");
     }
@@ -546,6 +551,11 @@ export const respondToScheduledRideAssignment = onCall(async (request) => {
       createdAt: FieldValue.serverTimestamp()
     });
   });
+  if (decision === "accept" && customerUid) {
+    await sendUserPush(customerUid, "Your Kokan Rides driver accepted", "Your scheduled ride has a driver. Open the app for details.", {
+      type: "scheduled_ride_driver_accepted", rideId
+    });
+  }
   return { ok: true, rideId, decision, status: decision === "accept" ? "driver_accepted" : "scheduled" };
 });
 
