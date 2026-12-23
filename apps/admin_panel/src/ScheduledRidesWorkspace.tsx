@@ -68,7 +68,7 @@ export default function ScheduledRidesWorkspace() {
     <div className="approval-stats">
       <article><small>Upcoming scheduled</small><strong>{rides.length}</strong></article>
       <article><small>Awaiting assignment</small><strong>{rides.filter(r => r.status === 'scheduled').length}</strong></article>
-      <article><small>Driver assigned</small><strong>{rides.filter(r => r.status === 'driver_assigned').length}</strong></article>
+      <article><small>Driver assigned</small><strong>{rides.filter(r => r.status === 'driver_assigned' || r.status === 'driver_accepted').length}</strong></article>
       <article><small>Showing</small><strong>100 max</strong></article>
     </div>
     {error && <p className="error-message">{error}</p>}
@@ -91,7 +91,7 @@ export default function ScheduledRidesWorkspace() {
         </div>
       </div>
       {current && <div className="panel application-detail">
-        <div className="panel-head"><div><h3>Booking details</h3><p>Ride ID: {current.id}</p></div><span className={current.status === 'driver_assigned' ? 'status green' : 'status amber'}>{current.status.replace('_', ' ')}</span></div>
+        <div className="panel-head"><div><h3>Booking details</h3><p>Ride ID: {current.id}</p></div><span className={current.status === 'driver_assigned' || current.status === 'driver_accepted' ? 'status green' : 'status amber'}>{current.status.replace('_', ' ')}</span></div>
         <div className="detail-grid">
           <div><small>Category</small><b>{current.category.toUpperCase()}</b></div>
           <div><small>Quoted fare</small><b>{current.quotedFare === null ? '—' : `₹${current.quotedFare}`}</b></div>
