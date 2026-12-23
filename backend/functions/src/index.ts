@@ -138,6 +138,29 @@ export const submitDriverApplication = onCall(async (request) => {
   return { ok: true, reviewStatus: "pending" };
 });
 
+export const listPendingDriverApplications = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("driverApplications")
+    .where("reviewStatus", "==", "pending")
+    .orderBy("submittedAt", "asc")
+    .limit(100)
+    .get();
+  return {
+    applications: snapshot.docs.map((doc) => {
+      const data = doc.data();
+      return {
+        id: doc.id,
+        name: typeof data.driverName === "string" ? data.driverName : "Unknown driver",
+        phone: typeof data.phoneNumber === "string" ? data.phoneNumber : "",
+        category: typeof data.category === "string" ? data.category : "",
+        vehicle: typeof data.vehicleNumber === "string" ? data.vehicleNumber : "",
+        vehicleModel: typeof data.vehicleModel === "string" ? data.vehicleModel : "",
+        submittedAt: data.submittedAt?.toMillis?.() ?? null
+      };
+    })
+  };
+});
+
 export const setDriverApproval = onCall(async (request) => {
   const adminUid = requireAdmin(request);
   const driverUid = requiredString(request.data?.driverUid, "driverUid");
