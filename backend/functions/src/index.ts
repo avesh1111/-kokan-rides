@@ -540,7 +540,6 @@ export const createRideBooking = onCall(async (request) => {
     const expiry = quote.expiresAt?.toMillis?.() ??
       (quote.expiresAt instanceof Date ? quote.expiresAt.getTime() : 0);
     if (!expiry || expiry <= Date.now()) {
-      tx.update(quoteRef, { status: "expired", updatedAt: FieldValue.serverTimestamp() });
       throw new HttpsError("deadline-exceeded", "Fare quote expired. Please calculate a new estimate.");
     }
     if (!allowedCategories.includes(quote.category as RideCategory) ||
