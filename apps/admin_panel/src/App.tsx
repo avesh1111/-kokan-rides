@@ -3,6 +3,7 @@ import ApprovalWorkspace from './ApprovalWorkspace';
 import DriverManagementWorkspace from './DriverManagementWorkspace';
 import FareManagementWorkspace from './FareManagementWorkspace';
 import VehicleManagementWorkspace from './VehicleManagementWorkspace';
+import ScheduledRidesWorkspace from './ScheduledRidesWorkspace';
 import {
   Activity, Bike, CarFront, CheckCircle2, ChevronDown, CircleHelp,
   ClipboardList, CreditCard, FileCheck2, Gift, Globe2, LayoutDashboard,
