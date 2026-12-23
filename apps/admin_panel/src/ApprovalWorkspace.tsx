@@ -10,6 +10,8 @@ type Application = {
 };
 type ListResponse = { applications: Application[] };
 type DecisionResponse = { ok: boolean; driverUid: string; decision: string };
+type DocumentKey = 'aadhaar' | 'drivingLicense' | 'vehicleRc' | 'vehiclePhoto';
+type ReviewLinks = { links: Record<DocumentKey, { url: string; contentType: string }>; expiresAt: number };
 
 export default function ApprovalWorkspace() {
   const [user, setUser] = useState<User | null>(null);
@@ -23,6 +25,8 @@ export default function ApprovalWorkspace() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [documentLinks, setDocumentLinks] = useState<ReviewLinks | null>(null);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
 
   useEffect(() => {
     if (!auth) { setAuthReady(true); return; }
@@ -46,6 +50,19 @@ export default function ApprovalWorkspace() {
   useEffect(() => {
     if (user) void loadApplications();
   }, [user]);
+
+  useEffect(() => {
+    setDocumentLinks(null);
+    if (!selected || !functions || !user) return;
+    let cancelled = false;
+    setDocumentsLoading(true);
+    const call = httpsCallable<{driverUid:string}, ReviewLinks>(functions, 'getDriverDocumentReviewLinks');
+    call({ driverUid: selected })
+      .then(result => { if (!cancelled) setDocumentLinks(result.data); })
+      .catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : 'Secure document preview could not be loaded.'); })
+      .finally(() => { if (!cancelled) setDocumentsLoading(false); });
+    return () => { cancelled = true; };
+  }, [selected, user]);
 
   const current = items.find(item => item.id === selected);
   const visible = useMemo(() => items.filter(item =>
@@ -119,7 +136,26 @@ export default function ApprovalWorkspace() {
         <div className="panel-head"><div><h3>Application details</h3><p>{current.id} · {current.submittedAt ? new Date(current.submittedAt).toLocaleString() : 'Submission time unavailable'}</p></div><span className="pending-chip"><Clock3 size={13}/> Pending</span></div>
         <div className="driver-summary"><span className="large-avatar"><UserRound size={25}/></span><div><h3>{current.name}</h3><p>{current.phone || 'Phone unavailable'}</p></div></div>
         <div className="detail-grid"><div><small>Vehicle category</small><b>{current.category}</b></div><div><small>Registration number</small><b>{current.vehicle}</b></div><div><small>Vehicle model</small><b>{current.vehicleModel || 'Not provided'}</b></div></div>
-        <div className="review-warning"><ShieldAlert size={16}/><span>Document file previews are not connected yet. Verify original documents through the approved secure review process before approving.</span></div>
+        <div className="document-heading"><h3>Private document review</h3><small>Short-lived secure links · expires in 5 minutes</small></div>
+        {documentsLoading && <p className="empty">Loading secure document previews…</p>}
+        {documentLinks && <div className="secure-document-grid">
+          {([
+            ['aadhaar', 'Aadhaar'],
+            ['drivingLicense', 'Driving Licence'],
+            ['vehicleRc', 'Vehicle RC'],
+            ['vehiclePhoto', 'Vehicle Photo'],
+          ] as [DocumentKey, string][]).map(([key, label]) => {
+            const doc = documentLinks.links[key];
+            return <article className="secure-document" key={key}>
+              <div className="secure-document-head"><b>{label}</b><a href={doc.url} target="_blank" rel="noreferrer">Open original</a></div>
+              {doc.contentType.startsWith('image/')
+                ? <a href={doc.url} target="_blank" rel="noreferrer"><img src={doc.url} alt={label + ' document preview'} /></a>
+                : <iframe title={label + ' PDF preview'} src={doc.url} />}
+            </article>;
+          })}
+        </div>}
+        {!documentsLoading && !documentLinks && <div className="review-warning"><ShieldAlert size={16}/><span>Secure previews unavailable. Do not approve this application until all original documents are reviewed.</span></div>}
+        {documentLinks && <p className="document-expiry">Secure links expire at {new Date(documentLinks.expiresAt).toLocaleTimeString()}.</p>}
         <label className="review-note">Review note / rejection reason<textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={500} placeholder="Rejection ke liye reason required hai."/></label>
         <div className="review-actions"><button className="reject-action" disabled={busy} onClick={() => void decide('rejected')}><XCircle size={16}/> Reject</button><button className="approve-action" disabled={busy} onClick={() => void decide('approved')}><CheckCircle2 size={16}/> Approve</button></div>
       </div> : <div className="panel empty-detail">{loading ? 'Loading…' : 'No pending application selected.'}</div>}
