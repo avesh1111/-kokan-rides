@@ -1,6 +1,7 @@
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 
 initializeApp();
@@ -23,6 +24,55 @@ function requiredString(value: unknown, field: string): string {
 
 const allowedCategories = ["bike", "auto", "e_rickshaw", "car", "taxi"] as const;
 type RideCategory = typeof allowedCategories[number];
+
+
+/**
+ * Confirms that each submitted private object exists and its Storage metadata
+ * matches the app's upload contract. This does not prove document authenticity
+ * or inspect the underlying file bytes.
+ */
+async function verifyDriverDocumentObjects(
+  driverUid: string,
+  paths: Record<string, string>
+): Promise<void> {
+  const expected = ["aadhaar", "drivingLicense", "vehicleRc", "vehiclePhoto"] as const;
+  const bucket = getStorage().bucket();
+
+  await Promise.all(expected.map(async (key) => {
+    const path = paths[key];
+    const prefix = `driverDocuments/${driverUid}/`;
+    const fileName = path.startsWith(prefix) ? path.slice(prefix.length) : "";
+    const expectedPrefix = `${key}_`;
+
+    if (!fileName.startsWith(expectedPrefix) ||
+        !/^[A-Za-z0-9._-]{1,180}$/.test(fileName.slice(expectedPrefix.length))) {
+      throw new HttpsError("invalid-argument", `Invalid ${key} document path.`);
+    }
+
+    try {
+      const [metadata] = await bucket.file(path).getMetadata();
+      const size = Number(metadata.size);
+      const contentType = (metadata.contentType ?? "").toLowerCase();
+      const allowedTypes = key === "vehiclePhoto"
+        ? ["image/jpeg", "image/png"]
+        : ["application/pdf", "image/jpeg", "image/png"];
+
+      if (metadata.name !== path || !Number.isFinite(size) || size <= 0 ||
+          size > 8 * 1024 * 1024 || !allowedTypes.includes(contentType)) {
+        throw new HttpsError(
+          "failed-precondition",
+          "A required document has invalid file metadata. Please upload it again."
+        );
+      }
+    } catch (error) {
+      if (error instanceof HttpsError) throw error;
+      throw new HttpsError(
+        "failed-precondition",
+        "A required document is missing or unreadable. Please upload all four documents again."
+      );
+    }
+  }));
+}
 
 
 /**
@@ -56,6 +106,8 @@ export const submitDriverApplication = onCall(async (request) => {
     documentPaths[key] = path;
   }
 
+  await verifyDriverDocumentObjects(driverUid, documentPaths);
+
   const appRef = db.collection("driverApplications").doc(driverUid);
   const userRef = db.collection("users").doc(driverUid);
   await db.runTransaction(async (tx) => {
@@ -71,6 +123,8 @@ export const submitDriverApplication = onCall(async (request) => {
       vehicleModel,
       category,
       documents: documentPaths,
+      documentsUploadedAndMetadataChecked: true,
+      documentsCheckedAt: FieldValue.serverTimestamp(),
       reviewStatus: "pending",
       submittedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp()
