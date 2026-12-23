@@ -537,6 +537,20 @@ export const createFareQuote = onCall(
 export const createRideBooking = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const quoteId = requiredString(request.data?.quoteId, "quoteId");
+  const bookingType = request.data?.bookingType === "scheduled" ? "scheduled" : "now";
+  let scheduledAt: Date | null = null;
+  if (bookingType === "scheduled") {
+    const rawScheduledAt = request.data?.scheduledAt;
+    if (typeof rawScheduledAt !== "number" || !Number.isFinite(rawScheduledAt)) {
+      throw new HttpsError("invalid-argument", "A valid scheduled date and time is required.");
+    }
+    scheduledAt = new Date(rawScheduledAt);
+    const minimum = Date.now() + 30 * 60 * 1000;
+    const maximum = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    if (scheduledAt.getTime() < minimum || scheduledAt.getTime() > maximum) {
+      throw new HttpsError("invalid-argument", "Schedule rides at least 30 minutes and no more than 30 days ahead.");
+    }
+  }
   if (!/^[A-Za-z0-9_-]{10,150}$/.test(quoteId)) {
     throw new HttpsError("invalid-argument", "Invalid quote reference.");
   }
@@ -580,7 +594,9 @@ export const createRideBooking = onCall(async (request) => {
         currency: quote.currency ?? "INR",
         quotedAt: quote.createdAt ?? FieldValue.serverTimestamp()
       },
-      status: "searching",
+      bookingType,
+      scheduledAt: scheduledAt ? scheduledAt : null,
+      status: bookingType === "scheduled" ? "scheduled" : "searching",
       paymentStatus: "pending",
       paymentMethod: null,
       driverUid: null,
@@ -597,14 +613,16 @@ export const createRideBooking = onCall(async (request) => {
       rideId: rideRef.id,
       actorUid: request.auth!.uid,
       actorRole: "customer",
-      action: "ride_requested",
+      action: bookingType === "scheduled" ? "ride_scheduled" : "ride_requested",
+      bookingType,
+      scheduledAt: scheduledAt ? scheduledAt : null,
       fromState: null,
-      toState: "searching",
+      toState: bookingType === "scheduled" ? "scheduled" : "searching",
       createdAt: FieldValue.serverTimestamp()
     });
   });
 
-  return { ok: true, rideId: rideRef.id, status: "searching" };
+  return { ok: true, rideId: rideRef.id, status: bookingType === "scheduled" ? "scheduled" : "searching", bookingType };
 });
 
 export const getPublishedFareConfigs = onCall(async (request) => {
