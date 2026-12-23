@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore, type Transaction } from "firebase-admin/firestore";
@@ -609,6 +609,130 @@ export const respondToScheduledRideAssignment = onCall(async (request) => {
   return { ok: true, rideId, decision, status: decision === "accept" ? "driver_accepted" : "scheduled" };
 });
 
+
+
+export const getMyRideStartOtp = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const rideRef = db.collection("rides").doc(rideId);
+  const auditRef = db.collection("rideAuditLogs").doc();
+  const otp = String(randomInt(100000, 1000000));
+  const otpHash = createHash("sha256").update(otp).digest("hex");
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(rideRef);
+    if (!snap.exists) throw new HttpsError("not-found", "Ride was not found.");
+    const ride = snap.data()!;
+    if (ride.customerUid !== request.auth!.uid || ride.bookingType !== "scheduled" ||
+        ride.status !== "driver_accepted") {
+      throw new HttpsError("failed-precondition", "The start code is available only for your accepted scheduled ride.");
+    }
+    if (ride.startOtpIssuedAt && asMillis(ride.startOtpIssuedAt) > Date.now() - 10 * 60 * 1000) {
+      throw new HttpsError("resource-exhausted", "A start code was already issued recently. Please use the code shown in your app.");
+    }
+    tx.update(rideRef, {
+      startOtpHash: otpHash,
+      startOtpIssuedAt: FieldValue.serverTimestamp(),
+      startOtpAttempts: 0,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      rideId, actorUid: request.auth!.uid, actorRole: "customer",
+      action: "ride_start_otp_issued", createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, rideId, otp };
+});
+
+export const startRideWithOtp = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const driverUid = request.auth.uid;
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const otp = request.data?.otp;
+  if (typeof otp !== "string" || !/^\\d{6}$/.test(otp)) {
+    throw new HttpsError("invalid-argument", "Enter the six-digit customer start code.");
+  }
+  const rideRef = db.collection("rides").doc(rideId);
+  const auditRef = db.collection("rideAuditLogs").doc();
+  let customerUid = "";
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(rideRef);
+    if (!snap.exists) throw new HttpsError("not-found", "Ride was not found.");
+    const ride = snap.data()!;
+    if (ride.driverUid !== driverUid || ride.bookingType !== "scheduled" || ride.status !== "driver_accepted") {
+      throw new HttpsError("permission-denied", "This ride is not assigned and ready to start for your account.");
+    }
+    customerUid = typeof ride.customerUid === "string" ? ride.customerUid : "";
+    if (!ride.startOtpHash || !ride.startOtpIssuedAt ||
+        asMillis(ride.startOtpIssuedAt) < Date.now() - 10 * 60 * 1000) {
+      throw new HttpsError("deadline-exceeded", "Customer start code is missing or expired. Ask the customer to generate a new code.");
+    }
+    const attempts = typeof ride.startOtpAttempts === "number" ? ride.startOtpAttempts : 0;
+    if (attempts >= 5) throw new HttpsError("resource-exhausted", "Too many incorrect codes. Contact support.");
+    const submittedHash = createHash("sha256").update(otp).digest("hex");
+    if (submittedHash !== ride.startOtpHash) {
+      tx.update(rideRef, { startOtpAttempts: attempts + 1, updatedAt: FieldValue.serverTimestamp() });
+      throw new HttpsError("permission-denied", "Incorrect start code.");
+    }
+    tx.update(rideRef, {
+      status: "in_progress",
+      tripStartedAt: FieldValue.serverTimestamp(),
+      startOtpHash: FieldValue.delete(),
+      startOtpAttempts: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      rideId, actorUid: driverUid, actorRole: "driver", action: "ride_started",
+      fromState: "driver_accepted", toState: "in_progress",
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  if (customerUid) await sendUserPush(customerUid, "Your Kokan Rides trip has started", "Your driver verified the start code and started the trip.", { type: "ride_started", rideId });
+  return { ok: true, rideId, status: "in_progress" };
+});
+
+export const completeMyRide = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const driverUid = request.auth.uid;
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const paymentMethod = request.data?.paymentMethod;
+  if (paymentMethod !== "cash" && paymentMethod !== "upi") {
+    throw new HttpsError("invalid-argument", "Choose cash or UPI payment.");
+  }
+  const rideRef = db.collection("rides").doc(rideId);
+  const auditRef = db.collection("rideAuditLogs").doc();
+  let customerUid = "";
+  let finalFare = 0;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(rideRef);
+    if (!snap.exists) throw new HttpsError("not-found", "Ride was not found.");
+    const ride = snap.data()!;
+    if (ride.driverUid !== driverUid || ride.bookingType !== "scheduled" || ride.status !== "in_progress") {
+      throw new HttpsError("permission-denied", "Only the assigned driver can complete an active trip.");
+    }
+    const quoted = ride.fareSnapshot?.quotedFare;
+    if (typeof quoted !== "number" || !Number.isFinite(quoted) || quoted <= 0) {
+      throw new HttpsError("failed-precondition", "The confirmed fare is unavailable. Contact support.");
+    }
+    customerUid = typeof ride.customerUid === "string" ? ride.customerUid : "";
+    finalFare = quoted;
+    tx.update(rideRef, {
+      status: "completed",
+      tripCompletedAt: FieldValue.serverTimestamp(),
+      finalFare,
+      paymentMethod,
+      paymentStatus: "pending",
+      driverLocation: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      rideId, actorUid: driverUid, actorRole: "driver", action: "ride_completed",
+      paymentMethod, finalFare, fromState: "in_progress", toState: "completed",
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  if (customerUid) await sendUserPush(customerUid, "Your Kokan Rides trip is complete", `Please pay ₹${finalFare} by ${paymentMethod.toUpperCase()}.`, { type: "ride_completed", rideId });
+  return { ok: true, rideId, status: "completed", finalFare, paymentStatus: "pending" };
+});
 
 export const updateMyActiveRideLocation = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
