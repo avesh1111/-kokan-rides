@@ -7,6 +7,8 @@ import 'services/customer_profile_service.dart';
 import 'services/fare_config_service.dart';
 import 'services/fare_quote_service.dart';
 import 'services/ride_booking_service.dart';
+import 'services/push_notification_service.dart';
+import 'dart:async';
 import 'screens/location_picker_screen.dart';
 
 Future<void> main() async {
@@ -142,6 +144,7 @@ class _CustomerHomeState extends State<CustomerHome> {
   PickedRideLocation? _pickupPoint;
   PickedRideLocation? _dropPoint;
   bool _quoting = false;
+  StreamSubscription? _pushSubscription;
   bool _scheduledBooking = false;
   DateTime? _scheduledAt;
 
@@ -168,10 +171,27 @@ class _CustomerHomeState extends State<CustomerHome> {
   void initState() {
     super.initState();
     _fareConfigs = FareConfigService().loadPublished();
+    _setupPush();
+  }
+
+  Future<void> _setupPush() async {
+    try {
+      final push = KokanPushService();
+      await push.register();
+      _pushSubscription = push.foregroundMessages.listen((message) {
+        if (!mounted) return;
+        final title = message.notification?.title ?? 'Kokan Rides update';
+        final body = message.notification?.body ?? 'Your ride status has been updated.';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$title: $body')));
+      });
+    } catch (_) {
+      // Push registration is optional; booking must remain usable if permission is denied.
+    }
   }
 
   @override
   void dispose() {
+    _pushSubscription?.cancel();
     _pickup.dispose();
     _drop.dispose();
     super.dispose();
