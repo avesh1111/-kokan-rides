@@ -3,9 +3,11 @@ import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { defineSecret } from "firebase-functions/params";
 
 initializeApp();
 const db = getFirestore();
+const googleMapsServerKey = defineSecret("GOOGLE_MAPS_SERVER_KEY");
 
 function requireAdmin(request: Parameters<Parameters<typeof onCall>[0]>[0]) {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
@@ -403,6 +405,113 @@ export const setDriverAccountStatus = onCall(async (request) => {
   });
   return { ok: true, driverUid, status };
 });
+
+/**
+ * Creates a short-lived indicative quote using a server-computed Google route.
+ * The client supplies coordinates only; distance, duration and price are
+ * calculated here and must never be trusted from the client.
+ */
+export const createFareQuote = onCall(
+  { secrets: [googleMapsServerKey] },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+    const category = request.data?.category as RideCategory;
+    if (!allowedCategories.includes(category)) {
+      throw new HttpsError("invalid-argument", "Unsupported ride category.");
+    }
+    const pickup = request.data?.pickup;
+    const drop = request.data?.drop;
+    const validPoint = (point: any) => point && typeof point.latitude === "number" &&
+      typeof point.longitude === "number" && Number.isFinite(point.latitude) &&
+      Number.isFinite(point.longitude) && point.latitude >= -90 && point.latitude <= 90 &&
+      point.longitude >= -180 && point.longitude <= 180;
+    if (!validPoint(pickup) || !validPoint(drop)) {
+      throw new HttpsError("invalid-argument", "Valid pickup and drop coordinates are required.");
+    }
+    const apiKey = googleMapsServerKey.value();
+    if (!apiKey) throw new HttpsError("failed-precondition", "Google Maps server key is not configured.");
+
+    const routeResponse = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": "routes.distanceMeters,routes.duration"
+      },
+      body: JSON.stringify({
+        origin: { location: { latLng: { latitude: pickup.latitude, longitude: pickup.longitude } } },
+        destination: { location: { latLng: { latitude: drop.latitude, longitude: drop.longitude } } },
+        travelMode: "DRIVE",
+        routingPreference: "TRAFFIC_AWARE",
+        units: "METRIC"
+      })
+    });
+    if (!routeResponse.ok) {
+      throw new HttpsError("unavailable", "Route service could not calculate this journey.");
+    }
+    const routeData = await routeResponse.json() as {
+      routes?: Array<{ distanceMeters?: number; duration?: string }>;
+    };
+    const route = routeData.routes?.[0];
+    if (!route || typeof route.distanceMeters !== "number" || typeof route.duration !== "string") {
+      throw new HttpsError("not-found", "No drivable route was found for these locations.");
+    }
+    const durationSeconds = Number.parseFloat(route.duration.replace(/s$/, ""));
+    if (!Number.isFinite(durationSeconds) || durationSeconds < 0 ||
+        route.distanceMeters <= 0 || route.distanceMeters > 1000000) {
+      throw new HttpsError("failed-precondition", "The calculated route is outside supported limits.");
+    }
+
+    const fareSnapshot = await db.collection("fareConfigs")
+      .where("status", "==", "published")
+      .where("category", "==", category)
+      .orderBy("createdAt", "desc")
+      .limit(1).get();
+    if (fareSnapshot.empty) {
+      throw new HttpsError("failed-precondition", "Fare has not been configured for this ride category.");
+    }
+    const config = fareSnapshot.docs[0].data();
+    const numbers = ["baseFare", "perKm", "perMinute", "minimumFare"] as const;
+    for (const field of numbers) {
+      if (typeof config[field] !== "number" || !Number.isFinite(config[field]) || config[field] < 0) {
+        throw new HttpsError("failed-precondition", "Published fare configuration is invalid.");
+      }
+    }
+    const distanceKm = route.distanceMeters / 1000;
+    const durationMinutes = durationSeconds / 60;
+    const calculated = Math.max(
+      config.minimumFare as number,
+      (config.baseFare as number) + distanceKm * (config.perKm as number) +
+        durationMinutes * (config.perMinute as number)
+    );
+    const fare = Math.ceil(calculated);
+    const now = Date.now();
+    const quoteRef = db.collection("fareQuotes").doc();
+    await quoteRef.set({
+      uid: request.auth.uid,
+      category,
+      pickup: { latitude: pickup.latitude, longitude: pickup.longitude },
+      drop: { latitude: drop.latitude, longitude: drop.longitude },
+      distanceMeters: route.distanceMeters,
+      durationSeconds: Math.ceil(durationSeconds),
+      fare,
+      currency: "INR",
+      fareConfigId: fareSnapshot.docs[0].id,
+      status: "quoted",
+      createdAt: FieldValue.serverTimestamp(),
+      expiresAt: new Date(now + 2 * 60 * 1000)
+    });
+    return {
+      quoteId: quoteRef.id,
+      category,
+      distanceMeters: route.distanceMeters,
+      durationSeconds: Math.ceil(durationSeconds),
+      fare,
+      currency: "INR",
+      expiresAt: now + 2 * 60 * 1000
+    };
+  }
+);
 
 export const getPublishedFareConfigs = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
