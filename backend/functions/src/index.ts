@@ -161,6 +161,59 @@ export const listPendingDriverApplications = onCall(async (request) => {
   };
 });
 
+export const getDriverDocumentReviewLinks = onCall(async (request) => {
+  requireAdmin(request);
+  const driverUid = requiredString(request.data?.driverUid, "driverUid");
+  const application = await db.collection("driverApplications").doc(driverUid).get();
+  if (!application.exists) throw new HttpsError("not-found", "Driver application was not found.");
+  if (application.get("reviewStatus") !== "pending") {
+    throw new HttpsError("failed-precondition", "Only pending applications can be opened for document review.");
+  }
+
+  const documents = application.get("documents") as Record<string, unknown> | undefined;
+  const keys = ["aadhaar", "drivingLicense", "vehicleRc", "vehiclePhoto"] as const;
+  if (!documents || typeof documents !== "object") {
+    throw new HttpsError("failed-precondition", "Driver documents are unavailable.");
+  }
+
+  const bucket = getStorage().bucket();
+  const expiresAt = Date.now() + 5 * 60 * 1000;
+  const links: Record<string, { url: string; contentType: string }> = {};
+  await Promise.all(keys.map(async (key) => {
+    const objectPath = documents[key];
+    const prefix = `driverDocuments/${driverUid}/`;
+    if (typeof objectPath !== "string" || !objectPath.startsWith(prefix) ||
+        objectPath.includes("..") || objectPath.includes("\\\\")) {
+      throw new HttpsError("failed-precondition", "A stored document path is invalid.");
+    }
+    try {
+      const file = bucket.file(objectPath);
+      const [metadata] = await file.getMetadata();
+      const contentType = (metadata.contentType ?? "").toLowerCase();
+      const allowed = key === "vehiclePhoto"
+        ? ["image/jpeg", "image/png"]
+        : ["application/pdf", "image/jpeg", "image/png"];
+      const size = Number(metadata.size);
+      if (metadata.name !== objectPath || !Number.isFinite(size) || size <= 0 ||
+          size > 8 * 1024 * 1024 || !allowed.includes(contentType)) {
+        throw new HttpsError("failed-precondition", "A document failed the metadata review checks.");
+      }
+      const [url] = await file.getSignedUrl({
+        version: "v4",
+        action: "read",
+        expires: expiresAt,
+        responseDisposition: "inline"
+      });
+      links[key] = { url, contentType };
+    } catch (error) {
+      if (error instanceof HttpsError) throw error;
+      throw new HttpsError("failed-precondition", "A required document is missing or cannot be opened.");
+    }
+  }));
+
+  return { links, expiresAt };
+});
+
 export const setDriverApproval = onCall(async (request) => {
   const adminUid = requireAdmin(request);
   const driverUid = requiredString(request.data?.driverUid, "driverUid");
