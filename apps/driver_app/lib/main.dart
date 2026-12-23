@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'screens/driver_login_screen.dart';
 import 'screens/driver_registration_screen.dart';
 import 'services/driver_availability_service.dart';
+import 'screens/driver_scheduled_rides_panel.dart';
 
 const green = Color(0xFF079957);
 const dark = Color(0xFF111D19);
@@ -254,13 +255,7 @@ class _DriverHomeState extends State<DriverHome> {
         Expanded(child: Text('Your account is approved and active. Server checks are applied whenever you change availability.', style: TextStyle(fontSize: 11, color: Color(0xFF246344), fontWeight: FontWeight.w600))),
       ])),
       const SizedBox(height: 18),
-      const Text('Ride requests', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-      const SizedBox(height: 8),
-      Container(padding: const EdgeInsets.all(15), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFFE5ECE7))), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [Icon(Icons.notifications_active_outlined, color: green), SizedBox(width: 8), Text('Ride dispatch is coming next', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))]),
-        SizedBox(height: 8),
-        Text('No live ride requests are connected yet. This panel will show verified booking requests after dispatch is implemented.', style: TextStyle(fontSize: 11, color: Colors.black54, height: 1.4)),
-      ])),
+      const DriverScheduledRidesPanel(),
     ])),
     bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [
       NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
