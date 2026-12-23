@@ -354,6 +354,97 @@ export const setDriverAvailability = onCall(async (request) => {
   return { ok: true, online };
 });
 
+
+export const listScheduledRideBookings = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("rides")
+    .where("bookingType", "==", "scheduled")
+    .where("status", "in", ["scheduled", "driver_assigned"])
+    .orderBy("scheduledAt", "asc")
+    .limit(100)
+    .get();
+  return {
+    rides: snapshot.docs.map((doc) => {
+      const data = doc.data();
+      const point = (value: unknown) => {
+        if (!value || typeof value !== "object") return null;
+        const p = value as Record<string, unknown>;
+        return {
+          latitude: typeof p.latitude === "number" ? p.latitude : null,
+          longitude: typeof p.longitude === "number" ? p.longitude : null,
+          placeName: typeof p.placeName === "string" ? p.placeName : null
+        };
+      };
+      return {
+        id: doc.id,
+        category: typeof data.category === "string" ? data.category : "",
+        pickup: point(data.pickup),
+        drop: point(data.drop),
+        scheduledAt: data.scheduledAt?.toMillis?.() ?? null,
+        status: typeof data.status === "string" ? data.status : "scheduled",
+        driverUid: typeof data.driverUid === "string" ? data.driverUid : null,
+        quotedFare: typeof data.fareSnapshot?.quotedFare === "number" ? data.fareSnapshot.quotedFare : null
+      };
+    })
+  };
+});
+
+export const assignScheduledRideDriver = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const driverUid = requiredString(request.data?.driverUid, "driverUid");
+  const reason = requiredString(request.data?.reason, "reason");
+  const rideRef = db.collection("rides").doc(rideId);
+  const driverRef = db.collection("driverApplications").doc(driverUid);
+  const userRef = db.collection("users").doc(driverUid);
+  const auditRef = db.collection("rideAuditLogs").doc();
+
+  await db.runTransaction(async (tx) => {
+    const [rideSnap, driverSnap, userSnap] = await Promise.all([
+      tx.get(rideRef), tx.get(driverRef), tx.get(userRef)
+    ]);
+    if (!rideSnap.exists) throw new HttpsError("not-found", "Scheduled ride was not found.");
+    if (!driverSnap.exists) throw new HttpsError("not-found", "Driver application was not found.");
+    const ride = rideSnap.data()!;
+    const driver = driverSnap.data()!;
+    if (ride.bookingType !== "scheduled" || !["scheduled", "driver_assigned"].includes(String(ride.status))) {
+      throw new HttpsError("failed-precondition", "This ride is not awaiting scheduled assignment.");
+    }
+    if (driver.reviewStatus !== "approved" || (driver.accountStatus ?? "active") !== "active" ||
+        !userSnap.exists || userSnap.get("driverApprovalStatus") !== "approved" ||
+        (userSnap.get("driverAccountStatus") ?? "active") !== "active") {
+      throw new HttpsError("failed-precondition", "Only approved and active drivers can be assigned.");
+    }
+    if (driver.category !== ride.category) {
+      throw new HttpsError("failed-precondition", "Driver vehicle category does not match this ride.");
+    }
+    const scheduledAt = ride.scheduledAt?.toMillis?.() ?? 0;
+    if (!scheduledAt || scheduledAt <= Date.now()) {
+      throw new HttpsError("failed-precondition", "Past or invalid scheduled rides cannot be assigned here.");
+    }
+    tx.update(rideRef, {
+      driverUid,
+      status: "driver_assigned",
+      assignedBy: adminUid,
+      assignedAt: FieldValue.serverTimestamp(),
+      assignmentReason: reason,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      rideId,
+      actorUid: adminUid,
+      actorRole: "admin",
+      action: "scheduled_driver_assigned",
+      driverUid,
+      reason,
+      fromState: ride.status,
+      toState: "driver_assigned",
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, rideId, driverUid, status: "driver_assigned" };
+});
+
 export const listDriverManagement = onCall(async (request) => {
   requireAdmin(request);
   const snapshot = await db.collection("driverApplications")
