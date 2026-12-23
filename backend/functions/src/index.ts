@@ -283,10 +283,11 @@ export const setDriverAccountStatus = onCall(async (request) => {
   if (status !== "active" && status !== "suspended") {
     throw new HttpsError("invalid-argument", "Account status must be active or suspended.");
   }
-  const reason = requiredString(request.data?.reason, "reason");
-  if (reason.length > 500) {
-    throw new HttpsError("invalid-argument", "Reason is too long.");
+  const reasonValue = request.data?.reason;
+  if (typeof reasonValue !== "string" || reasonValue.trim().length === 0 || reasonValue.trim().length > 500) {
+    throw new HttpsError("invalid-argument", "A reason between 1 and 500 characters is required.");
   }
+  const reason = reasonValue.trim();
 
   const driverRef = db.collection("driverApplications").doc(driverUid);
   const userRef = db.collection("users").doc(driverUid);
