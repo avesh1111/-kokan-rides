@@ -450,7 +450,8 @@ export const listScheduledRideBookings = onCall(async (request) => {
         scheduledAt: data.scheduledAt?.toMillis?.() ?? null,
         status: typeof data.status === "string" ? data.status : "scheduled",
         driverUid: typeof data.driverUid === "string" ? data.driverUid : null,
-        quotedFare: typeof data.fareSnapshot?.quotedFare === "number" ? data.fareSnapshot.quotedFare : null
+        quotedFare: typeof data.fareSnapshot?.quotedFare === "number" ? data.fareSnapshot.quotedFare : null,
+        status: typeof data.status === "string" ? data.status : "driver_assigned"
       };
     })
   };
@@ -522,7 +523,7 @@ export const listMyScheduledRideOffers = onCall(async (request) => {
   const snapshot = await db.collection("rides")
     .where("driverUid", "==", request.auth.uid)
     .where("bookingType", "==", "scheduled")
-    .where("status", "==", "driver_assigned")
+    .where("status", "in", ["driver_assigned", "driver_accepted", "in_progress"])
     .orderBy("scheduledAt", "asc")
     .limit(50)
     .get();
