@@ -22,6 +22,13 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
   final _storage = FirebaseStorage.instance;
   final _functions = FirebaseFunctions.instance;
   String _category = 'bike';
+  String _ecoSubtype = 'electric_rickshaw';
+  static const _ecoSubtypes = <String, String>{
+    'electric_rickshaw': 'Electric Rickshaw',
+    'electric_auto': 'Electric Auto',
+    'electric_car': 'Electric Passenger Car',
+    'other_electric_passenger_vehicle': 'Other Electric Passenger Vehicle',
+  };
   final Map<String, PlatformFile> _files = {};
   bool _busy = false;
   static const _required = <String, String>{
@@ -87,6 +94,7 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
         'vehicleNumber': _vehicleNumber.text.trim(),
         'vehicleModel': _vehicleModel.text.trim(),
         'category': _category,
+        if (_category == 'eco') 'vehicleSubtype': _ecoSubtype,
         'documents': paths,
       });
       if (!mounted) return;
@@ -130,13 +138,32 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
       const SizedBox(height: 20),
       TextField(controller: _name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Full name', border: OutlineInputBorder())),
       const SizedBox(height: 12),
-      DropdownButtonFormField<String>(value: _category, decoration: const InputDecoration(labelText: 'Vehicle category', border: OutlineInputBorder()), items: const [
-        DropdownMenuItem(value: 'bike', child: Text('Bike')),
-        DropdownMenuItem(value: 'auto', child: Text('Auto')),
-        DropdownMenuItem(value: 'e_rickshaw', child: Text('E-Rickshaw')),
-        DropdownMenuItem(value: 'car', child: Text('Car')),
-        DropdownMenuItem(value: 'taxi', child: Text('Taxi / Passenger Van')),
-      ], onChanged: _busy ? null : (value) { if (value != null) setState(() => _category = value); }),
+      DropdownButtonFormField<String>(
+        value: _category,
+        decoration: const InputDecoration(labelText: 'Vehicle category', border: OutlineInputBorder()),
+        items: const [
+          DropdownMenuItem(value: 'bike', child: Text('Bike')),
+          DropdownMenuItem(value: 'auto', child: Text('Auto')),
+          DropdownMenuItem(value: 'eco', child: Text('Eco – Electric Vehicle')),
+        ],
+        onChanged: _busy ? null : (value) {
+          if (value != null) setState(() => _category = value);
+        },
+      ),
+      if (_category == 'eco') ...[
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          value: _ecoSubtype,
+          decoration: const InputDecoration(labelText: 'Electric vehicle type', border: OutlineInputBorder()),
+          items: _ecoSubtypes.entries.map((entry) => DropdownMenuItem(
+            value: entry.key,
+            child: Text(entry.value),
+          )).toList(),
+          onChanged: _busy ? null : (value) {
+            if (value != null) setState(() => _ecoSubtype = value);
+          },
+        ),
+      ],
       const SizedBox(height: 12),
       TextField(controller: _vehicleNumber, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Vehicle registration number', hintText: 'MH-XX-XX-0000', border: OutlineInputBorder())),
       const SizedBox(height: 12),
