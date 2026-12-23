@@ -11,3 +11,14 @@
 .review-actions button:disabled{opacity:.55;cursor:not-allowed}
 .error-message{color:#b43e35;background:#fff0ee;border:1px solid #f3d4d0;border-radius:8px;padding:10px 12px;font-size:11px;margin:10px 0}
 .dark .review-note input{background:#192720;border-color:#2a3c32;color:#e4eee7}
+
+.secure-document-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
+.secure-document{min-width:0;border:1px solid #e8eee9;border-radius:9px;padding:9px;background:#fbfdfb}
+.secure-document-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.secure-document-head b{font-size:10px}
+.secure-document-head a{font-size:9px;color:#07864d;font-weight:700;text-decoration:none}
+.secure-document img,.secure-document iframe{display:block;width:100%;height:190px;object-fit:contain;border:0;border-radius:6px;background:#eef2ef}
+.document-expiry{font-size:9px;color:#84958b;margin:6px 0}
+.dark .secure-document{background:#192720;border-color:#2a3c32}
+.dark .secure-document img,.dark .secure-document iframe{background:#101a16}
+@media(max-width:520px){.secure-document-grid{grid-template-columns:1fr}}
