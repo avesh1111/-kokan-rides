@@ -381,6 +381,47 @@ export const setDriverAvailability = onCall(async (request) => {
 });
 
 
+
+function asMillis(value: unknown): number {
+  if (value && typeof value === "object" && "toMillis" in value &&
+      typeof (value as { toMillis?: unknown }).toMillis === "function") {
+    return (value as { toMillis: () => number }).toMillis();
+  }
+  return value instanceof Date ? value.getTime() : 0;
+}
+
+function hasScheduleConflict(candidate: Record<string, unknown>, existing: Record<string, unknown>): boolean {
+  const candidateStart = asMillis(candidate.scheduledAt);
+  const existingStart = asMillis(existing.scheduledAt);
+  if (!candidateStart || !existingStart) return true;
+  const bufferMs = 60 * 60 * 1000;
+  const candidateDuration = Math.max(30 * 60 * 1000,
+    typeof candidate.estimatedDurationSeconds === "number" ? candidate.estimatedDurationSeconds * 1000 : 60 * 60 * 1000);
+  const existingDuration = Math.max(30 * 60 * 1000,
+    typeof existing.estimatedDurationSeconds === "number" ? existing.estimatedDurationSeconds * 1000 : 60 * 60 * 1000);
+  return candidateStart < existingStart + existingDuration + bufferMs &&
+    existingStart < candidateStart + candidateDuration + bufferMs;
+}
+
+async function assertDriverHasNoScheduleConflict(
+  tx: FirebaseFirestore.Transaction,
+  driverUid: string,
+  candidateRideId: string,
+  candidate: Record<string, unknown>
+) {
+  const assigned = await tx.get(db.collection("rides")
+    .where("driverUid", "==", driverUid)
+    .where("bookingType", "==", "scheduled")
+    .where("status", "in", ["driver_assigned", "driver_accepted"]));
+  for (const doc of assigned.docs) {
+    if (doc.id === candidateRideId) continue;
+    if (hasScheduleConflict(candidate, doc.data())) {
+      throw new HttpsError("failed-precondition",
+        "This driver already has another scheduled ride overlapping this time. Choose another driver or time.");
+    }
+  }
+}
+
 export const listScheduledRideBookings = onCall(async (request) => {
   requireAdmin(request);
   const snapshot = await db.collection("rides")
