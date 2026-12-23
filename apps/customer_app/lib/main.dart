@@ -142,6 +142,27 @@ class _CustomerHomeState extends State<CustomerHome> {
   PickedRideLocation? _pickupPoint;
   PickedRideLocation? _dropPoint;
   bool _quoting = false;
+  bool _scheduledBooking = false;
+  DateTime? _scheduledAt;
+
+  Future<void> _chooseSchedule() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: now.add(const Duration(hours: 1)),
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 30)),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(now.add(const Duration(hours: 1))));
+    if (time == null || !mounted) return;
+    final selected = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (selected.isBefore(DateTime.now().add(const Duration(minutes: 30)))) {
+      _message('Please schedule at least 30 minutes in advance.');
+      return;
+    }
+    setState(() => _scheduledAt = selected);
+  }
 
   @override
   void initState() {
@@ -180,6 +201,10 @@ class _CustomerHomeState extends State<CustomerHome> {
       return;
     }
     if (_quoting) return;
+    if (_scheduledBooking && _scheduledAt == null) {
+      _message('Please choose your scheduled pickup date and time.');
+      return;
+    }
     setState(() => _quoting = true);
     try {
       final category = ['bike', 'auto', 'eco'][selectedRide];
@@ -207,8 +232,14 @@ class _CustomerHomeState extends State<CustomerHome> {
               onPressed: quote.isExpired ? null : () async {
                 Navigator.pop(dialogContext);
                 try {
-                  final booking = await RideBookingService().createFromQuote(quote.quoteId);
-                  if (mounted) _message('Ride request created. Reference: ${booking.rideId}');
+                  final booking = await RideBookingService().createFromQuote(
+                    quote.quoteId,
+                    bookingType: _scheduledBooking ? 'scheduled' : 'now',
+                    scheduledAt: _scheduledBooking ? _scheduledAt : null,
+                  );
+                  if (mounted) _message(_scheduledBooking
+                    ? 'Ride scheduled. Reference: ${booking.rideId}'
+                    : 'Ride request created. Reference: ${booking.rideId}');
                 } catch (error) {
                   if (mounted) _message('Booking could not be created: ${error.toString()}');
                 }
@@ -248,6 +279,21 @@ class _CustomerHomeState extends State<CustomerHome> {
         TextField(controller: _pickup, readOnly: true, onTap: () => _chooseLocation(isPickup: true), decoration: const InputDecoration(prefixIcon: Icon(Icons.my_location, color: emerald), labelText: 'Pickup location', hintText: 'Tap to choose on map', border: InputBorder.none, suffixIcon: Icon(Icons.map_outlined))),
         const Divider(height: 22),
         TextField(controller: _drop, readOnly: true, onTap: () => _chooseLocation(isPickup: false), decoration: const InputDecoration(prefixIcon: Icon(Icons.location_on, color: Colors.redAccent), labelText: 'Drop location', hintText: 'Tap to choose on map', border: InputBorder.none, suffixIcon: Icon(Icons.map_outlined))),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: ChoiceChip(label: const Text('Ride Now'), selected: !_scheduledBooking, onSelected: (_) => setState(() { _scheduledBooking = false; _scheduledAt = null; }))),
+          const SizedBox(width: 8),
+          Expanded(child: ChoiceChip(label: const Text('Schedule Ride'), selected: _scheduledBooking, onSelected: (_) => setState(() => _scheduledBooking = true))),
+        ]),
+        if (_scheduledBooking) ...[
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: _chooseSchedule,
+            icon: const Icon(Icons.calendar_month_outlined),
+            label: Text(_scheduledAt == null ? 'Choose pickup date & time' : 'Pickup: ${_scheduledAt!.day}/${_scheduledAt!.month}/${_scheduledAt!.year} · ${TimeOfDay.fromDateTime(_scheduledAt!).format(context)}'),
+          )),
+          const Align(alignment: Alignment.centerLeft, child: Text('Schedule 30 minutes to 30 days in advance.', style: TextStyle(fontSize: 10, color: Colors.grey))),
+        ],
         const SizedBox(height: 13),
         SizedBox(width: double.infinity,child: FilledButton.icon(onPressed: _quoting ? null : _searchRide,icon: _quoting ? const SizedBox(width: 18,height: 18,child: CircularProgressIndicator(strokeWidth: 2,color: Colors.white)) : const Icon(Icons.search),label: Text(_quoting ? 'Calculating fare…' : 'Get Fare Estimate'),style: FilledButton.styleFrom(backgroundColor: emerald,padding: const EdgeInsets.symmetric(vertical: 14))))
       ])),
