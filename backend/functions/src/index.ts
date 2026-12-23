@@ -21,21 +21,26 @@ function requireAdmin(request: Parameters<Parameters<typeof onCall>[0]>[0]) {
 
 
 async function sendUserPush(uid: string, title: string, body: string, data: Record<string, string>) {
-  const tokens = await db.collection("users").doc(uid).collection("deviceTokens").get();
-  const values = tokens.docs.map((doc) => doc.get("token")).filter((token): token is string => typeof token === "string" && token.length > 20);
-  if (values.length === 0) return { sent: 0 };
-  const response = await getMessaging().sendEachForMulticast({
-    tokens: values,
-    notification: { title, body },
-    data,
-    android: { priority: "high", notification: { channelId: "kokan_rides_updates" } },
-    apns: { payload: { aps: { sound: "default" } } }
-  });
-  const invalid = response.responses.flatMap((result, index) =>
-    !result.success && (result.error?.code === "messaging/registration-token-not-registered" || result.error?.code === "messaging/invalid-registration-token")
-      ? [tokens.docs[index].ref] : []);
-  if (invalid.length) await Promise.all(invalid.map((ref) => ref.delete()));
-  return { sent: response.successCount };
+  try {
+    const tokens = await db.collection("users").doc(uid).collection("deviceTokens").get();
+    const values = tokens.docs.map((doc) => doc.get("token")).filter((token): token is string => typeof token === "string" && token.length > 20);
+    if (values.length === 0) return { sent: 0 };
+    const response = await getMessaging().sendEachForMulticast({
+      tokens: values,
+      notification: { title, body },
+      data,
+      android: { priority: "high", notification: { channelId: "kokan_rides_updates" } },
+      apns: { payload: { aps: { sound: "default" } } }
+    });
+    const invalid = response.responses.flatMap((result, index) =>
+      !result.success && (result.error?.code === "messaging/registration-token-not-registered" || result.error?.code === "messaging/invalid-registration-token")
+        ? [tokens.docs[index].ref] : []);
+    if (invalid.length) await Promise.all(invalid.map((ref) => ref.delete()));
+    return { sent: response.successCount };
+  } catch (error) {
+    console.error("Push delivery failed", error);
+    return { sent: 0 };
+  }
 }
 
 function requiredString(value: unknown, field: string): string {
