@@ -53,7 +53,7 @@ export default function ScheduledRidesWorkspace() {
       await httpsCallable(functions, 'assignScheduledRideDriver')({
         rideId: current.id, driverUid: driverUid.trim(), reason: reason.trim(),
       });
-      setNotice('Driver assignment saved. Driver notification/acceptance is not yet connected.');
+      setNotice('Driver assignment saved. Driver notification will be attempted; the driver must accept it.');
       setDriverUid(''); setReason('');
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Driver assignment failed.'); }
