@@ -1,0 +1,10 @@
+{
+  "categories": [
+    { "id": "bike", "name": "Bike", "vehicleClass": "two_wheeler", "seats": 1, "sortOrder": 1 },
+    { "id": "auto", "name": "Auto", "vehicleClass": "three_wheeler", "seats": 3, "sortOrder": 2 },
+    { "id": "e_rickshaw", "name": "E-Rickshaw", "vehicleClass": "electric_three_wheeler", "seats": 3, "sortOrder": 3 },
+    { "id": "car", "name": "Car", "vehicleClass": "private_car", "seats": 4, "sortOrder": 4 },
+    { "id": "taxi", "name": "Taxi", "vehicleClass": "passenger_van_tempo", "seats": 7, "sortOrder": 5, "visualNote": "Black-and-yellow passenger van/tempo; visually distinct from private car" }
+  ],
+  "excludedAtLaunch": ["parcel", "tour", "package", "pool", "outstation", "rental"]
+}
