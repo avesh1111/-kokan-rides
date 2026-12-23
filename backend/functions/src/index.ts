@@ -609,6 +609,61 @@ export const respondToScheduledRideAssignment = onCall(async (request) => {
   return { ok: true, rideId, decision, status: decision === "accept" ? "driver_accepted" : "scheduled" };
 });
 
+
+export const updateMyActiveRideLocation = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const driverUid = request.auth.uid;
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const latitude = request.data?.latitude;
+  const longitude = request.data?.longitude;
+  const accuracy = request.data?.accuracy;
+  if (typeof latitude !== "number" || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+      typeof longitude !== "number" || !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+      (accuracy !== undefined && (typeof accuracy !== "number" || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 1000))) {
+    throw new HttpsError("invalid-argument", "Invalid location coordinates or accuracy.");
+  }
+  const rideRef = db.collection("rides").doc(rideId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(rideRef);
+    if (!snap.exists) throw new HttpsError("not-found", "Ride was not found.");
+    const ride = snap.data()!;
+    if (ride.driverUid !== driverUid || ride.bookingType !== "scheduled" ||
+        !["driver_accepted", "in_progress"].includes(String(ride.status))) {
+      throw new HttpsError("permission-denied", "Only the assigned driver can share location for an accepted active ride.");
+    }
+    tx.update(rideRef, {
+      driverLocation: { latitude, longitude, accuracy: accuracy ?? null, updatedAt: FieldValue.serverTimestamp() },
+      updatedAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, rideId };
+});
+
+export const getCustomerRideTracking = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const snap = await db.collection("rides").doc(rideId).get();
+  if (!snap.exists) throw new HttpsError("not-found", "Ride was not found.");
+  const ride = snap.data()!;
+  if (ride.customerUid !== request.auth.uid) {
+    throw new HttpsError("permission-denied", "You can only view your own ride.");
+  }
+  const location = ride.driverLocation;
+  const validLocation = location && typeof location.latitude === "number" &&
+    typeof location.longitude === "number" && location.updatedAt;
+  return {
+    rideId,
+    status: typeof ride.status === "string" ? ride.status : "unknown",
+    driverUid: typeof ride.driverUid === "string" ? ride.driverUid : null,
+    driverLocation: validLocation ? {
+      latitude: location.latitude,
+      longitude: location.longitude,
+      accuracy: typeof location.accuracy === "number" ? location.accuracy : null,
+      updatedAt: asMillis(location.updatedAt)
+    } : null
+  };
+});
+
 export const listDriverManagement = onCall(async (request) => {
   requireAdmin(request);
   const snapshot = await db.collection("driverApplications")
