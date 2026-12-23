@@ -1,6 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'screens/customer_login_screen.dart';
+import 'services/customer_profile_service.dart';
 
-void main() => runApp(const KokanRidesCustomerApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp();
+    runApp(const KokanRidesCustomerApp());
+  } catch (error) {
+    runApp(CustomerFirebaseSetupError(error: error.toString()));
+  }
+}
 
 const emerald = Color(0xFF079957);
 const ink = Color(0xFF111D19);
@@ -12,7 +25,101 @@ class KokanRidesCustomerApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     title: 'Kokan Rides',
     theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: emerald), scaffoldBackgroundColor: const Color(0xFFF6F8F6), useMaterial3: true, fontFamily: 'Roboto'),
-    home: const CustomerHome(),
+    home: const CustomerAuthGate(),
+  );
+}
+
+class CustomerFirebaseSetupError extends StatelessWidget {
+  const CustomerFirebaseSetupError({super.key, required this.error});
+  final String error;
+  @override
+  Widget build(BuildContext context) => MaterialApp(home: Scaffold(
+    body: SafeArea(child: Center(child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.cloud_off, size: 44, color: Colors.orange),
+        const SizedBox(height: 14),
+        const Text('Firebase setup required', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        const Text('Add google-services.json and complete native Firebase Android/iOS setup before using OTP login.', textAlign: TextAlign.center),
+        const SizedBox(height: 10),
+        Text(error, style: const TextStyle(fontSize: 10, color: Colors.grey), textAlign: TextAlign.center),
+      ]),
+    ))),
+  ));
+}
+
+class CustomerAuthGate extends StatelessWidget {
+  const CustomerAuthGate({super.key});
+  @override
+  Widget build(BuildContext context) => StreamBuilder<User?>(
+    stream: FirebaseAuth.instance.authStateChanges(),
+    builder: (context, auth) {
+      if (auth.connectionState == ConnectionState.waiting) {
+        return const _CustomerMessage(title: 'Checking your session…');
+      }
+      if (auth.data == null) return const CustomerLoginScreen();
+      return _CustomerProfileGate(key: ValueKey(auth.data!.uid));
+    },
+  );
+}
+
+class _CustomerProfileGate extends StatefulWidget {
+  const _CustomerProfileGate({super.key});
+  @override
+  State<_CustomerProfileGate> createState() => _CustomerProfileGateState();
+}
+
+class _CustomerProfileGateState extends State<_CustomerProfileGate> {
+  late Future<void> _profile;
+  @override
+  void initState() {
+    super.initState();
+    _profile = CustomerProfileService().ensureProfile();
+  }
+  void _retry() => setState(() { _profile = CustomerProfileService().ensureProfile(); });
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<void>(
+    future: _profile,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const _CustomerMessage(title: 'Securing your customer account…');
+      }
+      if (snapshot.hasError) {
+        return _CustomerMessage(
+          title: 'Account setup could not be completed',
+          message: snapshot.error.toString(),
+          actionLabel: 'Retry',
+          onAction: _retry,
+          onSignOut: () => FirebaseAuth.instance.signOut(),
+        );
+      }
+      return const CustomerHome();
+    },
+  );
+}
+
+class _CustomerMessage extends StatelessWidget {
+  const _CustomerMessage({required this.title, this.message, this.actionLabel, this.onAction, this.onSignOut});
+  final String title;
+  final String? message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final VoidCallback? onSignOut;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(child: Center(child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const CircleAvatar(radius: 27, backgroundColor: Color(0xFFE7F5EC), child: Icon(Icons.verified_user_outlined, color: emerald, size: 29)),
+        const SizedBox(height: 16),
+        Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: ink)),
+        if (message != null) ...[const SizedBox(height: 8), Text(message!, textAlign: TextAlign.center)],
+        if (onAction != null && actionLabel != null) ...[const SizedBox(height: 16), FilledButton(onPressed: onAction, child: Text(actionLabel!))],
+        if (onSignOut != null) TextButton(onPressed: onSignOut, child: const Text('Sign out')),
+      ]),
+    ))),
   );
 }
 
@@ -38,7 +145,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.white, titleSpacing: 16, title: Row(children: [
       Container(width: 38,height: 38,decoration: BoxDecoration(color: ink,borderRadius: BorderRadius.circular(11)),child: const Center(child: Text('KR',style: TextStyle(color: Colors.white,fontWeight: FontWeight.w900)))),
       const SizedBox(width: 10), const Column(crossAxisAlignment: CrossAxisAlignment.start,children: [Text('Kokan Rides',style: TextStyle(fontWeight: FontWeight.w800,fontSize: 17)),Text('Your Ride, Your Kokan',style: TextStyle(fontSize: 10,color: Colors.grey))])
-    ]), actions: [TextButton(onPressed: () {}, child: const Text('EN',style: TextStyle(color: emerald,fontWeight: FontWeight.bold))), IconButton(onPressed: () {}, icon: const Icon(Icons.notifications_none)), const SizedBox(width: 4)]),
+    ]), actions: [TextButton(onPressed: () {}, child: const Text('EN',style: TextStyle(color: emerald,fontWeight: FontWeight.bold))), IconButton(onPressed: () async { await FirebaseAuth.instance.signOut(); }, icon: const Icon(Icons.logout), tooltip: 'Sign out'), const SizedBox(width: 4)]),
     body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16,16,16,24),children: [
       Container(height: 168,padding: const EdgeInsets.all(18),decoration: BoxDecoration(color: ink,borderRadius: BorderRadius.circular(20),gradient: const LinearGradient(colors: [Color(0xFF12251D),Color(0xFF075D3B)],begin: Alignment.topLeft,end: Alignment.bottomRight)),child: Stack(children: [
         const Positioned(right: -5,top: 12,child: Icon(Icons.location_on,size: 100,color: Color(0x3325D58A))),
