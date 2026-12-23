@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ApprovalWorkspace from './ApprovalWorkspace';
 import {
   Activity, Bike, CarFront, CheckCircle2, ChevronDown, CircleHelp,
   ClipboardList, CreditCard, FileCheck2, Gift, Globe2, LayoutDashboard,
@@ -41,6 +42,7 @@ function App() {
     {menuOpen && <button aria-label="Close navigation" className="scrim" onClick={() => setMenuOpen(false)}/>} 
     <main className="main">
       <header className="topbar"><div className="top-left"><button className="icon-button mobile-menu" onClick={() => setMenuOpen(true)}><Menu/></button><div><span className="eyebrow">KONKAN REGION</span><h1>{active}</h1></div></div><div className="top-actions"><label className="search"><Search size={16}/><input placeholder="Search rides, drivers..." value={query} onChange={e => setQuery(e.target.value)}/></label><select aria-label="Language" value={language} onChange={e => setLanguage(e.target.value)}><option>EN</option><option>हिंदी</option><option>मराठी</option></select><button className="icon-button" onClick={() => setDark(!dark)} aria-label="Toggle theme"><Moon size={18}/></button><button className="icon-button notification" aria-label="Notifications"><Bell size={18}/><i/></button><div className="admin-user"><div className="avatar">A</div><div><b>Admin</b><small>Super Admin</small></div><ChevronDown size={15}/></div></div></header>
+      {active === 'Approvals' ? <ApprovalWorkspace /> : <>
       <section className="welcome"><div><p className="eyebrow">TUESDAY, 24 DECEMBER 2026</p><h2>Welcome back, Admin <span>✦</span></h2><p>Here’s what’s happening across Kokan Rides today.</p></div><button className="date-button"><Clock3 size={16}/> Today <ChevronDown size={15}/></button></section>
       <section className="stats">
         <Stat icon={<ClipboardList/>} label="Total rides today" value="1,248" change="+12.5%" />
@@ -54,6 +56,7 @@ function App() {
       </section>
       <section className="panel rides-panel"><div className="panel-head"><div><h3>Recent rides</h3><p>Latest activity from across the region</p></div><button className="text-button" onClick={() => setActive('Rides')}>View all <ArrowUpRight size={15}/></button></div><div className="table-wrap"><table><thead><tr><th>RIDE ID</th><th>ROUTE</th><th>TYPE</th><th>DRIVER</th><th>FARE</th><th>STATUS</th></tr></thead><tbody>{filtered.map(r => <tr key={r.id}><td className="ride-id">{r.id}</td><td>{r.route}</td><td><span className="type-pill">{r.category}</span></td><td>{r.driver}</td><td className="fare">{r.fare}</td><td><span className={'status '+r.tone}>{r.status}</span></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">No matching rides found.</div>}</div></section>
       <footer><span>© 2026 Kokan Rides</span><span>Your Ride, Your Kokan <b>•</b> Secure Admin Workspace</span></footer>
+      </>}
     </main>
   </div>;
 }
