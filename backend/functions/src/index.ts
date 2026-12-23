@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { FieldValue, getFirestore, type Transaction } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { getMessaging } from "firebase-admin/messaging";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -404,7 +404,7 @@ function hasScheduleConflict(candidate: Record<string, unknown>, existing: Recor
 }
 
 async function assertDriverHasNoScheduleConflict(
-  tx: FirebaseFirestore.Transaction,
+  tx: Transaction,
   driverUid: string,
   candidateRideId: string,
   candidate: Record<string, unknown>
@@ -489,6 +489,7 @@ export const assignScheduledRideDriver = onCall(async (request) => {
     if (!scheduledAt || scheduledAt <= Date.now()) {
       throw new HttpsError("failed-precondition", "Past or invalid scheduled rides cannot be assigned here.");
     }
+    await assertDriverHasNoScheduleConflict(tx, driverUid, rideId, ride);
     tx.update(rideRef, {
       driverUid,
       status: "driver_assigned",
@@ -577,6 +578,9 @@ export const respondToScheduledRideAssignment = onCall(async (request) => {
         !userSnap.exists || userSnap.get("driverApprovalStatus") !== "approved" ||
         (userSnap.get("driverAccountStatus") ?? "active") !== "active") {
       throw new HttpsError("permission-denied", "Your driver account is not currently eligible.");
+    }
+    if (decision === "accept") {
+      await assertDriverHasNoScheduleConflict(tx, driverUid, rideId, ride);
     }
     const nextStatus = decision === "accept" ? "driver_accepted" : "scheduled";
     tx.update(rideRef, {
