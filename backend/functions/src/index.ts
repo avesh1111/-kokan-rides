@@ -231,6 +231,7 @@ export const setDriverApproval = onCall(async (request) => {
     if (!driverSnap.exists) throw new HttpsError("not-found", "Driver application was not found.");
     tx.set(driverRef, {
       reviewStatus: decision,
+      accountStatus: decision === "approved" ? "active" : "suspended",
       reviewReason: reason,
       reviewedBy: adminUid,
       reviewedAt: FieldValue.serverTimestamp(),
@@ -238,6 +239,7 @@ export const setDriverApproval = onCall(async (request) => {
     }, { merge: true });
     tx.set(userRef, {
       driverApprovalStatus: decision,
+      driverAccountStatus: decision === "approved" ? "active" : "suspended",
       updatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
     tx.create(auditRef, {
@@ -250,6 +252,43 @@ export const setDriverApproval = onCall(async (request) => {
     });
   });
   return { ok: true, driverUid, decision };
+});
+
+export const setDriverAvailability = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const driverUid = request.auth.uid;
+  const online = request.data?.online;
+  if (typeof online !== "boolean") {
+    throw new HttpsError("invalid-argument", "Online must be true or false.");
+  }
+
+  const driverRef = db.collection("driverApplications").doc(driverUid);
+  const userRef = db.collection("users").doc(driverUid);
+  const presenceRef = db.collection("driverPresence").doc(driverUid);
+  await db.runTransaction(async (tx) => {
+    const [driverSnap, userSnap] = await Promise.all([tx.get(driverRef), tx.get(userRef)]);
+    const approved = driverSnap.exists && driverSnap.get("reviewStatus") === "approved";
+    const active = driverSnap.exists && (driverSnap.get("accountStatus") ?? "active") === "active";
+    const userApproved = userSnap.exists && userSnap.get("driverApprovalStatus") === "approved";
+    const userActive = userSnap.exists && (userSnap.get("driverAccountStatus") ?? "active") === "active";
+
+    if (online && (!approved || !active || !userApproved || !userActive)) {
+      throw new HttpsError("permission-denied", "Only approved and active drivers can go online.");
+    }
+    if (!driverSnap.exists) throw new HttpsError("not-found", "Driver application was not found.");
+
+    tx.set(presenceRef, {
+      uid: driverUid,
+      online,
+      status: online ? "online" : "offline",
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    tx.set(driverRef, {
+      online,
+      presenceUpdatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+  });
+  return { ok: true, online };
 });
 
 export const listDriverManagement = onCall(async (request) => {
