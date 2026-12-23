@@ -359,7 +359,7 @@ export const listScheduledRideBookings = onCall(async (request) => {
   requireAdmin(request);
   const snapshot = await db.collection("rides")
     .where("bookingType", "==", "scheduled")
-    .where("status", "in", ["scheduled", "driver_assigned"])
+    .where("status", "in", ["scheduled", "driver_assigned", "driver_accepted"])
     .orderBy("scheduledAt", "asc")
     .limit(100)
     .get();
