@@ -6,6 +6,7 @@ import 'screens/customer_login_screen.dart';
 import 'services/customer_profile_service.dart';
 import 'services/fare_config_service.dart';
 import 'services/fare_quote_service.dart';
+import 'services/ride_booking_service.dart';
 import 'screens/location_picker_screen.dart';
 
 Future<void> main() async {
@@ -200,7 +201,21 @@ class _CustomerHomeState extends State<CustomerHome> {
             const SizedBox(height: 8),
             const Text('Indicative quote only. Booking is not created.', style: TextStyle(fontSize: 11, color: Colors.black54)),
           ]),
-          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))],
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close')),
+            FilledButton(
+              onPressed: quote.isExpired ? null : () async {
+                Navigator.pop(dialogContext);
+                try {
+                  final booking = await RideBookingService().createFromQuote(quote.quoteId);
+                  if (mounted) _message('Ride request created. Reference: ${booking.rideId}');
+                } catch (error) {
+                  if (mounted) _message('Booking could not be created: ${error.toString()}');
+                }
+              },
+              child: const Text('Confirm ride request'),
+            ),
+          ],
         ),
       );
     } catch (error) {
