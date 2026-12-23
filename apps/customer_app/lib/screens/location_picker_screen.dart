@@ -4,7 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import '../services/ride_place_search_service.dart';
 
 class PickedRideLocation {
-  const PickedRideLocation({required this.latitude, required this.longitude});
+  const PickedRideLocation({required this.latitude, required this.longitude, this.placeName});
   final double latitude;
   final double longitude;
   final String? placeName;
@@ -30,6 +30,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   List<RidePlaceSuggestion> _suggestions = [];
   bool _searching = false;
   String? _searchMessage;
+  String? _selectedPlaceName;
 
   Future<void> _searchPlaces() async {
     final query = _searchController.text.trim();
@@ -46,7 +47,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
 
   Future<void> _selectSuggestion(RidePlaceSuggestion place) async {
     final point = LatLng(place.latitude, place.longitude);
-    setState(() { _selected = point; _suggestions = []; _searchController.text = place.name; });
+    setState(() { _selected = point; _suggestions = []; _selectedPlaceName = place.name; _searchController.text = place.name; });
     await _mapController?.animateCamera(CameraUpdate.newLatLngZoom(point, 16));
   }
 
@@ -86,7 +87,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
       GoogleMap(
         initialCameraPosition: const CameraPosition(target: _konkan, zoom: 8),
         onMapCreated: (controller) => _mapController = controller,
-        onCameraMove: (position) => _selected = position.target,
+        onCameraMove: (position) { _selected = position.target; _selectedPlaceName = null; },
         onCameraIdle: () => setState(() {}),
         myLocationEnabled: false,
         myLocationButtonEnabled: false,
@@ -163,7 +164,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
               const SizedBox(height: 12),
               SizedBox(width: double.infinity, child: FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: const Color(0xFF079957), padding: const EdgeInsets.symmetric(vertical: 13)),
-                onPressed: () => Navigator.of(context).pop(PickedRideLocation(latitude: _selected.latitude, longitude: _selected.longitude, placeName: _searchController.text.trim().isEmpty ? null : _searchController.text.trim())),
+                onPressed: () => Navigator.of(context).pop(PickedRideLocation(latitude: _selected.latitude, longitude: _selected.longitude, placeName: _selectedPlaceName)),
                 child: const Text('Confirm this location'),
               )),
             ]),
