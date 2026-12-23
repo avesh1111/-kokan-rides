@@ -674,6 +674,112 @@ export const publishFareConfig = onCall(async (request) => {
   return { ok: true, configId: configRef.id, category };
 });
 
+
+const ecoSubtypeIdPattern = /^[a-z][a-z0-9_]{2,49}$/;
+
+export const listEcoVehicleSubtypes = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("ecoVehicleSubtypes").orderBy("createdAt", "asc").limit(100).get();
+  return {
+    subtypes: snapshot.docs.map((doc) => {
+      const data = doc.data();
+      return {
+        id: doc.id,
+        name: typeof data.name === "string" ? data.name : doc.id,
+        seatCapacity: typeof data.seatCapacity === "number" ? data.seatCapacity : null,
+        imagePath: typeof data.imagePath === "string" ? data.imagePath : null,
+        enabled: data.enabled === true,
+        readiness: {
+          fareConfigured: data.fareConfigured === true,
+          documentProfileApproved: data.documentProfileApproved === true,
+          serviceZoneApproved: data.serviceZoneApproved === true,
+          legalReviewApproved: data.legalReviewApproved === true
+        },
+        createdAt: data.createdAt?.toMillis?.() ?? null
+      };
+    })
+  };
+});
+
+export const createEcoVehicleSubtype = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const id = requiredString(request.data?.id, "id").toLowerCase();
+  if (!ecoSubtypeIdPattern.test(id)) {
+    throw new HttpsError("invalid-argument", "Use a lowercase ID with letters, numbers and underscores.");
+  }
+  const name = requiredString(request.data?.name, "name");
+  const seatCapacity = request.data?.seatCapacity;
+  if (!Number.isInteger(seatCapacity) || seatCapacity < 1 || seatCapacity > 20) {
+    throw new HttpsError("invalid-argument", "Seat capacity must be a whole number from 1 to 20.");
+  }
+  const imagePath = typeof request.data?.imagePath === "string" ? request.data.imagePath.trim() : "";
+  if (imagePath && (!imagePath.startsWith("vehicleCatalog/eco/") || imagePath.includes("..") || imagePath.includes("\\\\"))) {
+    throw new HttpsError("invalid-argument", "Vehicle image must use the private vehicleCatalog/eco/ path.");
+  }
+  const ref = db.collection("ecoVehicleSubtypes").doc(id);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(ref);
+    if (existing.exists) throw new HttpsError("already-exists", "This vehicle type ID already exists.");
+    tx.create(ref, {
+      name,
+      seatCapacity,
+      imagePath: imagePath || null,
+      enabled: false,
+      fareConfigured: false,
+      documentProfileApproved: false,
+      serviceZoneApproved: false,
+      legalReviewApproved: false,
+      createdBy: adminUid,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      actorUid: adminUid,
+      action: "eco_vehicle_subtype_created",
+      targetId: id,
+      name,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, id, enabled: false };
+});
+
+export const setEcoVehicleSubtypeStatus = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const id = requiredString(request.data?.id, "id").toLowerCase();
+  const enabled = request.data?.enabled;
+  const reason = requiredString(request.data?.reason, "reason");
+  if (typeof enabled !== "boolean") throw new HttpsError("invalid-argument", "Enabled must be true or false.");
+  const ref = db.collection("ecoVehicleSubtypes").doc(id);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "Vehicle type was not found.");
+    if (enabled) {
+      const data = snap.data()!;
+      if (data.fareConfigured !== true || data.documentProfileApproved !== true ||
+          data.serviceZoneApproved !== true || data.legalReviewApproved !== true) {
+        throw new HttpsError("failed-precondition", "Cannot activate: fare, document profile, service zone and legal review must all be approved first.");
+      }
+    }
+    tx.update(ref, {
+      enabled,
+      statusReason: reason,
+      updatedBy: adminUid,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      actorUid: adminUid,
+      action: enabled ? "eco_vehicle_subtype_enabled" : "eco_vehicle_subtype_disabled",
+      targetId: id,
+      reason,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, id, enabled };
+});
+
 // Bootstrap helper: callable only by an already-authorized project owner.
 // Do not expose this function to the public app. Remove it after the first
 // admin claim has been assigned, or replace it with a controlled IAM process.
