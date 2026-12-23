@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
@@ -778,6 +779,29 @@ export const createFareQuote = onCall(
  * Turns one unexpired, customer-owned fare quote into a ride request.
  * The client cannot supply or change the fare, distance, duration or ride state.
  */
+
+export const registerMyDeviceToken = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const token = requiredString(request.data?.token, "token");
+  const platform = request.data?.platform;
+  if (token.length < 30 || token.length > 4096 || (platform !== "android" && platform !== "ios")) {
+    throw new HttpsError("invalid-argument", "Invalid device token or platform.");
+  }
+  const tokenId = createHash("sha256").update(token).digest("hex");
+  await db.collection("users").doc(request.auth.uid).collection("deviceTokens").doc(tokenId).set({
+    token, platform, updatedAt: FieldValue.serverTimestamp()
+  }, { merge: true });
+  return { ok: true };
+});
+
+export const unregisterMyDeviceToken = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const token = requiredString(request.data?.token, "token");
+  const tokenId = createHash("sha256").update(token).digest("hex");
+  await db.collection("users").doc(request.auth.uid).collection("deviceTokens").doc(tokenId).delete();
+  return { ok: true };
+});
+
 export const createRideBooking = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const quoteId = requiredString(request.data?.quoteId, "quoteId");
