@@ -445,6 +445,89 @@ export const assignScheduledRideDriver = onCall(async (request) => {
   return { ok: true, rideId, driverUid, status: "driver_assigned" };
 });
 
+
+export const listMyScheduledRideOffers = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const snapshot = await db.collection("rides")
+    .where("driverUid", "==", request.auth.uid)
+    .where("bookingType", "==", "scheduled")
+    .where("status", "==", "driver_assigned")
+    .orderBy("scheduledAt", "asc")
+    .limit(50)
+    .get();
+  return {
+    rides: snapshot.docs.map((doc) => {
+      const data = doc.data();
+      const point = (value: unknown) => {
+        if (!value || typeof value !== "object") return null;
+        const p = value as Record<string, unknown>;
+        return {
+          latitude: typeof p.latitude === "number" ? p.latitude : null,
+          longitude: typeof p.longitude === "number" ? p.longitude : null,
+          placeName: typeof p.placeName === "string" ? p.placeName : null
+        };
+      };
+      return {
+        id: doc.id,
+        category: data.category,
+        pickup: point(data.pickup),
+        drop: point(data.drop),
+        scheduledAt: data.scheduledAt?.toMillis?.() ?? null,
+        quotedFare: typeof data.fareSnapshot?.quotedFare === "number" ? data.fareSnapshot.quotedFare : null
+      };
+    })
+  };
+});
+
+export const respondToScheduledRideAssignment = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const driverUid = request.auth.uid;
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const decision = request.data?.decision;
+  if (decision !== "accept" && decision !== "decline") {
+    throw new HttpsError("invalid-argument", "Decision must be accept or decline.");
+  }
+  const reason = typeof request.data?.reason === "string" ? request.data.reason.trim().slice(0, 300) : "";
+  const rideRef = db.collection("rides").doc(rideId);
+  const auditRef = db.collection("rideAuditLogs").doc();
+  await db.runTransaction(async (tx) => {
+    const rideSnap = await tx.get(rideRef);
+    if (!rideSnap.exists) throw new HttpsError("not-found", "Scheduled ride was not found.");
+    const ride = rideSnap.data()!;
+    if (ride.driverUid !== driverUid || ride.bookingType !== "scheduled" || ride.status !== "driver_assigned") {
+      throw new HttpsError("permission-denied", "This assignment is not available to your account.");
+    }
+    const driverRef = db.collection("driverApplications").doc(driverUid);
+    const userRef = db.collection("users").doc(driverUid);
+    const [driverSnap, userSnap] = await Promise.all([tx.get(driverRef), tx.get(userRef)]);
+    if (!driverSnap.exists || driverSnap.get("reviewStatus") !== "approved" ||
+        (driverSnap.get("accountStatus") ?? "active") !== "active" ||
+        !userSnap.exists || userSnap.get("driverApprovalStatus") !== "approved" ||
+        (userSnap.get("driverAccountStatus") ?? "active") !== "active") {
+      throw new HttpsError("permission-denied", "Your driver account is not currently eligible.");
+    }
+    const nextStatus = decision === "accept" ? "driver_accepted" : "scheduled";
+    tx.update(rideRef, {
+      status: nextStatus,
+      driverUid: decision === "accept" ? driverUid : null,
+      driverRespondedAt: FieldValue.serverTimestamp(),
+      driverResponseReason: reason || null,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      rideId,
+      actorUid: driverUid,
+      actorRole: "driver",
+      action: decision === "accept" ? "scheduled_ride_accepted" : "scheduled_ride_declined",
+      reason: reason || null,
+      fromState: "driver_assigned",
+      toState: nextStatus,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, rideId, decision, status: decision === "accept" ? "driver_accepted" : "scheduled" };
+});
+
 export const listDriverManagement = onCall(async (request) => {
   requireAdmin(request);
   const snapshot = await db.collection("driverApplications")
