@@ -7,6 +7,8 @@ import 'screens/driver_login_screen.dart';
 import 'screens/driver_registration_screen.dart';
 import 'services/driver_availability_service.dart';
 import 'screens/driver_scheduled_rides_panel.dart';
+import 'services/driver_push_service.dart';
+import 'dart:async';
 
 const green = Color(0xFF079957);
 const dark = Color(0xFF111D19);
@@ -190,6 +192,31 @@ class _DriverHomeState extends State<DriverHome> {
   bool online = false;
   bool busy = false;
   int tab = 0;
+  StreamSubscription? _pushSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _setupPush();
+  }
+
+  Future<void> _setupPush() async {
+    try {
+      final push = DriverPushService();
+      await push.register();
+      _pushSubscription = push.foregroundMessages.listen((message) {
+        if (!mounted) return;
+        final title = message.notification?.title ?? 'Kokan Rides update';
+        final body = message.notification?.body ?? 'A ride assignment has changed.';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$title: $body')));
+      });
+    } catch (_) {
+      // Availability and ride history remain usable if notifications are disabled.
+    }
+  }
+
+  @override
+  void dispose() { _pushSubscription?.cancel(); super.dispose(); }
 
   Future<void> _setOnline(bool value) async {
     if (busy) return;
