@@ -15,7 +15,6 @@ const sampleApplications: Application[] = [
 export default function ApprovalWorkspace() {
   const [items, setItems] = useState(sampleApplications);
   const [selected, setSelected] = useState(sampleApplications[0].id);
-  const [filter, setFilter] = useState('Pending');
   const [query, setQuery] = useState('');
   const [reason, setReason] = useState('');
   const current = items.find(item => item.id === selected) ?? items[0];
