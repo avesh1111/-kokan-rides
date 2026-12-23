@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'screens/customer_login_screen.dart';
 import 'services/customer_profile_service.dart';
+import 'services/fare_config_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -132,6 +133,34 @@ class CustomerHome extends StatefulWidget {
 class _CustomerHomeState extends State<CustomerHome> {
   int tab = 0;
   int selectedRide = 0;
+  final _pickup = TextEditingController();
+  final _drop = TextEditingController();
+  late Future<Map<String, RideFareConfig>> _fareConfigs;
+
+  @override
+  void initState() {
+    super.initState();
+    _fareConfigs = FareConfigService().loadPublished();
+  }
+
+  @override
+  void dispose() {
+    _pickup.dispose();
+    _drop.dispose();
+    super.dispose();
+  }
+
+  void _searchRide() {
+    if (_pickup.text.trim().isEmpty || _drop.text.trim().isEmpty) {
+      _message('Please enter both pickup and drop locations.');
+      return;
+    }
+    if (_pickup.text.trim().toLowerCase() == _drop.text.trim().toLowerCase()) {
+      _message('Pickup and drop locations must be different.');
+      return;
+    }
+    _message('Locations saved for your ride search. Exact route distance and final fare will appear after Google Maps Routes is configured.');
+  }
   final rides = const [
     Ride('Bike', '2-wheeler', '₹30 onwards', Icons.two_wheeler, '1'),
     Ride('Auto', '3-wheeler', '₹40 onwards', Icons.electric_rickshaw, '3'),
@@ -155,17 +184,26 @@ class _CustomerHomeState extends State<CustomerHome> {
       const Text('Plan your ride',style: TextStyle(fontWeight: FontWeight.w800,fontSize: 17)),
       const SizedBox(height: 10),
       Container(padding: const EdgeInsets.all(14),decoration: BoxDecoration(color: Colors.white,borderRadius: BorderRadius.circular(16),border: Border.all(color: const Color(0xFFE5ECE7))),child: Column(children: [
-        const AddressField(icon: Icons.my_location,color: emerald,label: 'Pickup',value: 'Choose pickup location'),
+        TextField(controller: _pickup, textInputAction: TextInputAction.next, decoration: const InputDecoration(prefixIcon: Icon(Icons.my_location, color: emerald), labelText: 'Pickup location', hintText: 'Enter pickup area, landmark or address', border: InputBorder.none)),
         const Divider(height: 22),
-        const AddressField(icon: Icons.location_on,color: Colors.redAccent,label: 'Drop',value: 'Where would you like to go?'),
+        TextField(controller: _drop, textInputAction: TextInputAction.done, decoration: const InputDecoration(prefixIcon: Icon(Icons.location_on, color: Colors.redAccent), labelText: 'Drop location', hintText: 'Enter destination or landmark', border: InputBorder.none)),
         const SizedBox(height: 13),
-        SizedBox(width: double.infinity,child: FilledButton.icon(onPressed: () => _message('Location search will be connected to Google Maps.'),icon: const Icon(Icons.search),label: const Text('Search Rides'),style: FilledButton.styleFrom(backgroundColor: emerald,padding: const EdgeInsets.symmetric(vertical: 14))))
+        SizedBox(width: double.infinity,child: FilledButton.icon(onPressed: _searchRide,icon: const Icon(Icons.search),label: const Text('Search Rides'),style: FilledButton.styleFrom(backgroundColor: emerald,padding: const EdgeInsets.symmetric(vertical: 14))))
       ])),
       const SizedBox(height: 20),
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween,children: [const Text('Choose your ride',style: TextStyle(fontSize: 17,fontWeight: FontWeight.w800)),TextButton(onPressed: () {},child: const Text('View all',style: TextStyle(color: emerald)))]),
       GridView.builder(shrinkWrap: true,physics: const NeverScrollableScrollPhysics(),itemCount: rides.length,gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2,childAspectRatio: 1.42,crossAxisSpacing: 10,mainAxisSpacing: 10),itemBuilder: (context,index) {
         final ride=rides[index]; final chosen=selectedRide==index;
-        return InkWell(onTap: ()=>setState(()=>selectedRide=index),borderRadius: BorderRadius.circular(14),child: Container(padding: const EdgeInsets.all(12),decoration: BoxDecoration(color: Colors.white,borderRadius: BorderRadius.circular(14),border: Border.all(color: chosen?emerald:const Color(0xFFE5ECE7),width: chosen?1.7:1)),child: Column(crossAxisAlignment: CrossAxisAlignment.start,children: [Row(children: [Icon(ride.icon,color: ink,size: 26),const Spacer(),if(chosen)const Icon(Icons.check_circle,color: emerald,size: 18)]),const Spacer(),Text(ride.name,style: const TextStyle(fontWeight: FontWeight.w800,fontSize: 13)),Text(ride.subtitle,style: const TextStyle(fontSize: 9,color: Colors.grey)),const SizedBox(height: 4),Text(ride.price,style: const TextStyle(fontSize: 11,color: emerald,fontWeight: FontWeight.w800))])));
+        return InkWell(onTap: ()=>setState(()=>selectedRide=index),borderRadius: BorderRadius.circular(14),child: Container(padding: const EdgeInsets.all(12),decoration: BoxDecoration(color: Colors.white,borderRadius: BorderRadius.circular(14),border: Border.all(color: chosen?emerald:const Color(0xFFE5ECE7),width: chosen?1.7:1)),child: Column(crossAxisAlignment: CrossAxisAlignment.start,children: [Row(children: [Icon(ride.icon,color: ink,size: 26),const Spacer(),if(chosen)const Icon(Icons.check_circle,color: emerald,size: 18)]),const Spacer(),Text(ride.name,style: const TextStyle(fontWeight: FontWeight.w800,fontSize: 13)),Text(ride.subtitle,style: const TextStyle(fontSize: 9,color: Colors.grey)),const SizedBox(height: 4),FutureBuilder<Map<String, RideFareConfig>>(
+  future: _fareConfigs,
+  builder: (context, snapshot) {
+    final config = snapshot.data?[['bike','auto','e_rickshaw','car','taxi'][index]];
+    final label = config == null
+      ? 'Fare not configured'
+      : 'Min ₹${config.minimumFare.toStringAsFixed(0)} · ₹${config.perKm.toStringAsFixed(1)}/km';
+    return Text(label, style: const TextStyle(fontSize: 10, color: emerald, fontWeight: FontWeight.w800));
+  },
+)])));
       }),
       const SizedBox(height: 18),
       Container(padding: const EdgeInsets.all(13),decoration: BoxDecoration(color: const Color(0xFFEAF7EF),borderRadius: BorderRadius.circular(13)),child: const Row(children: [Icon(Icons.verified_user_outlined,color: emerald),SizedBox(width: 10),Expanded(child: Text('Verified drivers • Clear fares • Support when you need it',style: TextStyle(fontSize: 11,color: Color(0xFF246344),fontWeight: FontWeight.w600)))]))
