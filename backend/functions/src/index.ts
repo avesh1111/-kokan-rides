@@ -654,7 +654,7 @@ export const startRideWithOtp = onCall(async (request) => {
   const rideRef = db.collection("rides").doc(rideId);
   const auditRef = db.collection("rideAuditLogs").doc();
   let customerUid = "";
-  await db.runTransaction(async (tx) => {
+  const outcome = await db.runTransaction(async (tx) => {
     const snap = await tx.get(rideRef);
     if (!snap.exists) throw new HttpsError("not-found", "Ride was not found.");
     const ride = snap.data()!;
@@ -671,7 +671,7 @@ export const startRideWithOtp = onCall(async (request) => {
     const submittedHash = createHash("sha256").update(otp).digest("hex");
     if (submittedHash !== ride.startOtpHash) {
       tx.update(rideRef, { startOtpAttempts: attempts + 1, updatedAt: FieldValue.serverTimestamp() });
-      throw new HttpsError("permission-denied", "Incorrect start code.");
+      return { matched: false };
     }
     tx.update(rideRef, {
       status: "in_progress",
@@ -685,7 +685,9 @@ export const startRideWithOtp = onCall(async (request) => {
       fromState: "driver_accepted", toState: "in_progress",
       createdAt: FieldValue.serverTimestamp()
     });
+    return { matched: true };
   });
+  if (!outcome.matched) throw new HttpsError("permission-denied", "Incorrect start code.");
   if (customerUid) await sendUserPush(customerUid, "Your Kokan Rides trip has started", "Your driver verified the start code and started the trip.", { type: "ride_started", rideId });
   return { ok: true, rideId, status: "in_progress" };
 });
