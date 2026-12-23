@@ -254,6 +254,21 @@ export const setDriverApproval = onCall(async (request) => {
   return { ok: true, driverUid, decision };
 });
 
+export const getDriverAccessStatus = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const uid = request.auth.uid;
+  const [application, user] = await Promise.all([
+    db.collection("driverApplications").doc(uid).get(),
+    db.collection("users").doc(uid).get()
+  ]);
+  if (!application.exists) return { hasApplication: false, reviewStatus: "not_submitted", accountStatus: "inactive" };
+  return {
+    hasApplication: true,
+    reviewStatus: application.get("reviewStatus") ?? "pending",
+    accountStatus: application.get("accountStatus") ?? user.get("driverAccountStatus") ?? "active"
+  };
+});
+
 export const setDriverAvailability = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const driverUid = request.auth.uid;
