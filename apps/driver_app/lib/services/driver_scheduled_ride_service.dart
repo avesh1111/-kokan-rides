@@ -1,11 +1,12 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
 class DriverScheduledRide {
-  const DriverScheduledRide({required this.id, required this.category, required this.pickup, required this.drop, required this.scheduledAt, required this.quotedFare});
+  const DriverScheduledRide({required this.id, required this.category, required this.pickup, required this.drop, required this.scheduledAt, required this.quotedFare, required this.status});
   final String id, category;
   final String pickup, drop;
   final DateTime? scheduledAt;
   final num? quotedFare;
+  final String status;
 }
 
 class DriverScheduledRideService {
@@ -32,6 +33,7 @@ class DriverScheduledRideService {
         drop: label(row['drop']),
         scheduledAt: millis is num ? DateTime.fromMillisecondsSinceEpoch(millis.toInt()) : null,
         quotedFare: row['quotedFare'] as num?,
+        status: row['status'] as String? ?? 'driver_assigned',
       );
     }).toList();
   }
