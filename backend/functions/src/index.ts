@@ -545,7 +545,8 @@ export const listMyScheduledRideOffers = onCall(async (request) => {
         pickup: point(data.pickup),
         drop: point(data.drop),
         scheduledAt: data.scheduledAt?.toMillis?.() ?? null,
-        quotedFare: typeof data.fareSnapshot?.quotedFare === "number" ? data.fareSnapshot.quotedFare : null
+        quotedFare: typeof data.fareSnapshot?.quotedFare === "number" ? data.fareSnapshot.quotedFare : null,
+        status: typeof data.status === "string" ? data.status : "driver_assigned"
       };
     })
   };
