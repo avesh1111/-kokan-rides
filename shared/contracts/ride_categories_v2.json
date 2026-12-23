@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 2,
+  "customerCategories": [
+    {
+      "id": "bike",
+      "displayName": { "en": "Bike", "hi": "बाइक", "mr": "बाईक" },
+      "enabled": true,
+      "sortOrder": 1,
+      "subtypeMode": "fixed"
+    },
+    {
+      "id": "auto",
+      "displayName": { "en": "Auto", "hi": "ऑटो", "mr": "ऑटो" },
+      "enabled": true,
+      "sortOrder": 2,
+      "subtypeMode": "fixed"
+    },
+    {
+      "id": "eco",
+      "displayName": { "en": "Eco", "hi": "इको", "mr": "इको" },
+      "enabled": true,
+      "sortOrder": 3,
+      "subtypeMode": "admin_managed"
+    }
+  ],
+  "ecoVehicleSubtypes": [
+    {
+      "id": "electric_rickshaw",
+      "displayName": { "en": "Electric Rickshaw", "hi": "इलेक्ट्रिक रिक्शा", "mr": "इलेक्ट्रिक रिक्षा" },
+      "enabled": false,
+      "requiresAdminApproval": true,
+      "requiresFareConfig": true,
+      "requiresVehicleDocumentProfile": true,
+      "requiresServiceZoneApproval": true
+    },
+    {
+      "id": "electric_auto",
+      "displayName": { "en": "Electric Auto", "hi": "इलेक्ट्रिक ऑटो", "mr": "इलेक्ट्रिक ऑटो" },
+      "enabled": false,
+      "requiresAdminApproval": true,
+      "requiresFareConfig": true,
+      "requiresVehicleDocumentProfile": true,
+      "requiresServiceZoneApproval": true
+    },
+    {
+      "id": "electric_car",
+      "displayName": { "en": "Electric Passenger Car", "hi": "इलेक्ट्रिक पैसेंजर कार", "mr": "इलेक्ट्रिक प्रवासी कार" },
+      "enabled": false,
+      "requiresAdminApproval": true,
+      "requiresFareConfig": true,
+      "requiresVehicleDocumentProfile": true,
+      "requiresServiceZoneApproval": true
+    },
+    {
+      "id": "other_electric_passenger_vehicle",
+      "displayName": { "en": "Other Electric Passenger Vehicle", "hi": "अन्य इलेक्ट्रिक पैसेंजर वाहन", "mr": "इतर इलेक्ट्रिक प्रवासी वाहन" },
+      "enabled": false,
+      "requiresAdminApproval": true,
+      "requiresFareConfig": true,
+      "requiresVehicleDocumentProfile": true,
+      "requiresServiceZoneApproval": true
+    }
+  ],
+  "rules": {
+    "bikeIsSeparateFromEco": true,
+    "onlyPassengerVehicles": true,
+    "onlyLegallyPermittedAndInsuredVehicles": true,
+    "newSubtypesDefaultDisabled": true,
+    "publishRequiresAdminApproval": true,
+    "publishRequiresFareConfig": true,
+    "publishRequiresVehicleDocumentProfile": true,
+    "publishRequiresServiceZoneApproval": true
+  },
+  "migrationNotes": [
+    "This contract describes the revised customer-facing category model; it does not by itself change deployed Cloud Functions or app behavior.",
+    "Legacy categories such as e_rickshaw, car and taxi must be mapped through a reviewed migration before any backend allowlist is changed.",
+    "Eco subtype IDs are examples and must remain disabled until admin configuration, driver onboarding, fare calculation, dispatch, legal checks and UI support are implemented."
+  ]
+}
