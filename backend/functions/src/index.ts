@@ -513,6 +513,84 @@ export const createFareQuote = onCall(
   }
 );
 
+/**
+ * Turns one unexpired, customer-owned fare quote into a ride request.
+ * The client cannot supply or change the fare, distance, duration or ride state.
+ */
+export const createRideBooking = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const quoteId = requiredString(request.data?.quoteId, "quoteId");
+  if (!/^[A-Za-z0-9_-]{10,150}$/.test(quoteId)) {
+    throw new HttpsError("invalid-argument", "Invalid quote reference.");
+  }
+  const quoteRef = db.collection("fareQuotes").doc(quoteId);
+  const rideRef = db.collection("rides").doc();
+  const auditRef = db.collection("rideAuditLogs").doc();
+
+  await db.runTransaction(async (tx) => {
+    const quoteSnap = await tx.get(quoteRef);
+    if (!quoteSnap.exists) throw new HttpsError("not-found", "Fare quote was not found.");
+    const quote = quoteSnap.data()!;
+    if (quote.uid !== request.auth!.uid) {
+      throw new HttpsError("permission-denied", "This fare quote belongs to another account.");
+    }
+    if (quote.status !== "quoted") {
+      throw new HttpsError("failed-precondition", "This fare quote has already been used.");
+    }
+    const expiry = quote.expiresAt?.toMillis?.() ??
+      (quote.expiresAt instanceof Date ? quote.expiresAt.getTime() : 0);
+    if (!expiry || expiry <= Date.now()) {
+      tx.update(quoteRef, { status: "expired", updatedAt: FieldValue.serverTimestamp() });
+      throw new HttpsError("deadline-exceeded", "Fare quote expired. Please calculate a new estimate.");
+    }
+    if (!allowedCategories.includes(quote.category as RideCategory) ||
+        typeof quote.fare !== "number" || !Number.isFinite(quote.fare) || quote.fare <= 0 ||
+        typeof quote.distanceMeters !== "number" || typeof quote.durationSeconds !== "number" ||
+        !quote.pickup || !quote.drop || typeof quote.fareConfigId !== "string") {
+      throw new HttpsError("failed-precondition", "Fare quote data is incomplete.");
+    }
+
+    tx.create(rideRef, {
+      customerUid: request.auth!.uid,
+      category: quote.category,
+      pickup: quote.pickup,
+      drop: quote.drop,
+      distanceMeters: quote.distanceMeters,
+      estimatedDurationSeconds: quote.durationSeconds,
+      fareSnapshot: {
+        quoteId,
+        fareConfigId: quote.fareConfigId,
+        quotedFare: quote.fare,
+        currency: quote.currency ?? "INR",
+        quotedAt: quote.createdAt ?? FieldValue.serverTimestamp()
+      },
+      status: "searching",
+      paymentStatus: "pending",
+      paymentMethod: null,
+      driverUid: null,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.update(quoteRef, {
+      status: "used",
+      bookingId: rideRef.id,
+      usedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      rideId: rideRef.id,
+      actorUid: request.auth!.uid,
+      actorRole: "customer",
+      action: "ride_requested",
+      fromState: null,
+      toState: "searching",
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+
+  return { ok: true, rideId: rideRef.id, status: "searching" };
+});
+
 export const getPublishedFareConfigs = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const snapshot = await db.collection("fareConfigs")
