@@ -24,6 +24,66 @@ function requiredString(value: unknown, field: string): string {
 const allowedCategories = ["bike", "auto", "e_rickshaw", "car", "taxi"] as const;
 type RideCategory = typeof allowedCategories[number];
 
+
+/**
+ * Creates or resubmits the signed-in driver's application.
+ * Document files must be uploaded separately to private Storage paths; this
+ * callable accepts only their expected object paths, never public URLs or
+ * client-supplied review/approval state.
+ */
+export const submitDriverApplication = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const driverUid = request.auth.uid;
+  const driverName = requiredString(request.data?.driverName, "driverName");
+  const vehicleNumber = requiredString(request.data?.vehicleNumber, "vehicleNumber").toUpperCase();
+  const vehicleModel = requiredString(request.data?.vehicleModel, "vehicleModel");
+  const category = request.data?.category as RideCategory;
+  if (!allowedCategories.includes(category)) {
+    throw new HttpsError("invalid-argument", "Unsupported vehicle category.");
+  }
+  const documents = request.data?.documents;
+  const documentKeys = ["aadhaar", "drivingLicense", "vehicleRc", "vehiclePhoto"] as const;
+  if (!documents || typeof documents !== "object" || Array.isArray(documents)) {
+    throw new HttpsError("invalid-argument", "Document paths are required.");
+  }
+  const documentPaths: Record<string, string> = {};
+  for (const key of documentKeys) {
+    const path = documents[key];
+    if (typeof path !== "string" || !path.startsWith(`driverDocuments/${driverUid}/`) ||
+        path.includes("..") || path.includes("\\") || path.length > 300) {
+      throw new HttpsError("invalid-argument", `Invalid ${key} document path.`);
+    }
+    documentPaths[key] = path;
+  }
+
+  const appRef = db.collection("driverApplications").doc(driverUid);
+  const userRef = db.collection("users").doc(driverUid);
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(appRef);
+    if (existing.exists && existing.get("reviewStatus") === "approved") {
+      throw new HttpsError("failed-precondition", "An approved driver must contact support to change verified details.");
+    }
+    tx.set(appRef, {
+      uid: driverUid,
+      driverName,
+      phoneNumber: request.auth?.token.phone_number ?? null,
+      vehicleNumber,
+      vehicleModel,
+      category,
+      documents: documentPaths,
+      reviewStatus: "pending",
+      submittedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    tx.set(userRef, {
+      role: "driver",
+      driverApprovalStatus: "pending",
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+  });
+  return { ok: true, reviewStatus: "pending" };
+});
+
 export const setDriverApproval = onCall(async (request) => {
   const adminUid = requireAdmin(request);
   const driverUid = requiredString(request.data?.driverUid, "driverUid");
