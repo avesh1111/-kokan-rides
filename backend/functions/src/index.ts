@@ -2,6 +2,7 @@ import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
+import { getMessaging } from "firebase-admin/messaging";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 
@@ -15,6 +16,25 @@ function requireAdmin(request: Parameters<Parameters<typeof onCall>[0]>[0]) {
     throw new HttpsError("permission-denied", "Administrator permission is required.");
   }
   return request.auth.uid;
+}
+
+
+async function sendUserPush(uid: string, title: string, body: string, data: Record<string, string>) {
+  const tokens = await db.collection("users").doc(uid).collection("deviceTokens").get();
+  const values = tokens.docs.map((doc) => doc.get("token")).filter((token): token is string => typeof token === "string" && token.length > 20);
+  if (values.length === 0) return { sent: 0 };
+  const response = await getMessaging().sendEachForMulticast({
+    tokens: values,
+    notification: { title, body },
+    data,
+    android: { priority: "high", notification: { channelId: "kokan_rides_updates" } },
+    apns: { payload: { aps: { sound: "default" } } }
+  });
+  const invalid = response.responses.flatMap((result, index) =>
+    !result.success && (result.error?.code === "messaging/registration-token-not-registered" || result.error?.code === "messaging/invalid-registration-token")
+      ? [tokens.docs[index].ref] : []);
+  if (invalid.length) await Promise.all(invalid.map((ref) => ref.delete()));
+  return { sent: response.successCount };
 }
 
 function requiredString(value: unknown, field: string): string {
