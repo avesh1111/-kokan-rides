@@ -254,6 +254,36 @@ export const setDriverApproval = onCall(async (request) => {
   return { ok: true, driverUid, decision };
 });
 
+export const ensureCustomerProfile = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const uid = request.auth.uid;
+  const phone = request.auth.token.phone_number;
+  const userRef = db.collection("users").doc(uid);
+  let profile;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(userRef);
+    const existingRole = snap.get("role");
+    if (existingRole && existingRole !== "customer") {
+      throw new HttpsError("permission-denied", "This account is registered for another platform role.");
+    }
+    const data = {
+      role: "customer",
+      phoneNumber: typeof phone === "string" ? phone : null,
+      accountStatus: "active",
+      createdAt: snap.exists ? snap.get("createdAt") ?? FieldValue.serverTimestamp() : FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    };
+    tx.set(userRef, data, { merge: true });
+    profile = {
+      uid,
+      role: "customer",
+      phoneNumber: data.phoneNumber,
+      accountStatus: "active"
+    };
+  });
+  return profile;
+});
+
 export const getDriverAccessStatus = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const uid = request.auth.uid;
