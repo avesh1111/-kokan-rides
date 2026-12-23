@@ -24,8 +24,14 @@ function requiredString(value: unknown, field: string): string {
   return value.trim();
 }
 
-const allowedCategories = ["bike", "auto", "e_rickshaw", "car", "taxi"] as const;
+const allowedCategories = ["bike", "auto", "eco"] as const;
 type RideCategory = typeof allowedCategories[number];
+const allowedEcoSubtypes = [
+  "electric_rickshaw",
+  "electric_auto",
+  "electric_car",
+  "other_electric_passenger_vehicle"
+] as const;
 
 
 /**
@@ -91,7 +97,15 @@ export const submitDriverApplication = onCall(async (request) => {
   const vehicleModel = requiredString(request.data?.vehicleModel, "vehicleModel");
   const category = request.data?.category as RideCategory;
   if (!allowedCategories.includes(category)) {
-    throw new HttpsError("invalid-argument", "Unsupported vehicle category.");
+    throw new HttpsError("invalid-argument", "Unsupported vehicle category. Choose Bike, Auto or Eco.");
+  }
+  const vehicleSubtype = category === "eco"
+    ? request.data?.vehicleSubtype
+    : null;
+  if (category === "eco" &&
+      (typeof vehicleSubtype !== "string" ||
+       !allowedEcoSubtypes.includes(vehicleSubtype as typeof allowedEcoSubtypes[number]))) {
+    throw new HttpsError("invalid-argument", "Select a supported electric passenger vehicle type.");
   }
   const documents = request.data?.documents;
   const documentKeys = ["aadhaar", "drivingLicense", "vehicleRc", "vehiclePhoto"] as const;
@@ -124,6 +138,7 @@ export const submitDriverApplication = onCall(async (request) => {
       vehicleNumber,
       vehicleModel,
       category,
+      vehicleSubtype,
       documents: documentPaths,
       documentsUploadedAndMetadataChecked: true,
       documentsCheckedAt: FieldValue.serverTimestamp(),
@@ -155,6 +170,7 @@ export const listPendingDriverApplications = onCall(async (request) => {
         name: typeof data.driverName === "string" ? data.driverName : "Unknown driver",
         phone: typeof data.phoneNumber === "string" ? data.phoneNumber : "",
         category: typeof data.category === "string" ? data.category : "",
+        vehicleSubtype: typeof data.vehicleSubtype === "string" ? data.vehicleSubtype : null,
         vehicle: typeof data.vehicleNumber === "string" ? data.vehicleNumber : "",
         vehicleModel: typeof data.vehicleModel === "string" ? data.vehicleModel : "",
         submittedAt: data.submittedAt?.toMillis?.() ?? null
@@ -352,6 +368,7 @@ export const listDriverManagement = onCall(async (request) => {
         name: typeof data.driverName === "string" ? data.driverName : "Unknown driver",
         phone: typeof data.phoneNumber === "string" ? data.phoneNumber : "",
         category: typeof data.category === "string" ? data.category : "",
+        vehicleSubtype: typeof data.vehicleSubtype === "string" ? data.vehicleSubtype : null,
         vehicle: typeof data.vehicleNumber === "string" ? data.vehicleNumber : "",
         vehicleModel: typeof data.vehicleModel === "string" ? data.vehicleModel : "",
         reviewStatus: typeof data.reviewStatus === "string" ? data.reviewStatus : "pending",
