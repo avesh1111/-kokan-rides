@@ -1,62 +1,129 @@
-import { useMemo, useState } from 'react';
-import { CheckCircle2, Clock3, FileImage, FileText, Search, ShieldAlert, UserRound, XCircle } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut, User } from 'firebase/auth';
+import { httpsCallable } from 'firebase/functions';
+import { CheckCircle2, Clock3, Search, ShieldAlert, UserRound, XCircle, LogOut } from 'lucide-react';
+import { auth, firebaseConfigured, functions } from './firebase';
 
 type Application = {
   id: string; name: string; phone: string; category: string; vehicle: string;
-  submitted: string; documents: string[];
+  vehicleModel: string; submittedAt: number | null;
 };
-
-const sampleApplications: Application[] = [
-  { id: 'DEMO-001', name: 'Rahul Patil', phone: '+91 98XXXXXX21', category: 'Bike', vehicle: 'MH-08-AB-1234', submitted: 'Today, 10:25 AM', documents: ['Aadhaar', 'Driving Licence', 'Vehicle RC', 'Vehicle Photo'] },
-  { id: 'DEMO-002', name: 'Sameer Khan', phone: '+91 97XXXXXX45', category: 'Auto', vehicle: 'MH-06-CD-5678', submitted: 'Today, 09:40 AM', documents: ['Aadhaar', 'Driving Licence', 'Vehicle RC', 'Vehicle Photo'] },
-  { id: 'DEMO-003', name: 'Nilesh Sawant', phone: '+91 99XXXXXX87', category: 'Taxi', vehicle: 'MH-07-EF-9012', submitted: 'Yesterday, 06:15 PM', documents: ['Aadhaar', 'Driving Licence', 'Vehicle RC', 'Vehicle Photo'] }
-];
+type ListResponse = { applications: Application[] };
+type DecisionResponse = { ok: boolean; driverUid: string; decision: string };
 
 export default function ApprovalWorkspace() {
-  const [items, setItems] = useState(sampleApplications);
-  const [selected, setSelected] = useState(sampleApplications[0].id);
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [items, setItems] = useState<Application[]>([]);
+  const [selected, setSelected] = useState('');
   const [query, setQuery] = useState('');
   const [reason, setReason] = useState('');
-  const current = items.find(item => item.id === selected) ?? items[0];
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!auth) { setAuthReady(true); return; }
+    return onAuthStateChanged(auth, value => { setUser(value); setAuthReady(true); });
+  }, []);
+
+  const loadApplications = async () => {
+    if (!functions) return;
+    setLoading(true); setError('');
+    try {
+      const call = httpsCallable<void, ListResponse>(functions, 'listPendingDriverApplications');
+      const result = await call();
+      setItems(result.data.applications);
+      setSelected(current => result.data.applications.some(item => item.id === current)
+        ? current : (result.data.applications[0]?.id ?? ''));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Applications could not be loaded. Check admin permissions.');
+    } finally { setLoading(false); }
+  };
+
+  useEffect(() => {
+    if (user) void loadApplications();
+  }, [user]);
+
+  const current = items.find(item => item.id === selected);
   const visible = useMemo(() => items.filter(item =>
     (item.name + item.id + item.vehicle + item.category).toLowerCase().includes(query.toLowerCase())
   ), [items, query]);
 
-  const markDemo = (status: 'Approved' | 'Rejected') => {
-    if (!current) return;
-    setItems(old => old.filter(item => item.id !== current.id));
-    setReason('');
-    window.alert(`${current.name}: ${status} preview only. No server request was sent.`);
+  const login = async (event: React.FormEvent) => {
+    event.preventDefault(); setError('');
+    if (!auth) return;
+    setBusy(true);
+    try { await signInWithEmailAndPassword(auth, email.trim(), password); setPassword(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Sign-in failed.'); }
+    finally { setBusy(false); }
   };
+
+  const decide = async (decision: 'approved' | 'rejected') => {
+    if (!current || !functions) return;
+    if (decision === 'rejected' && !reason.trim()) {
+      setError('Rejection ke liye reason likhna zaroori hai.'); return;
+    }
+    const confirmed = window.confirm(`${current.name} ko ${decision === 'approved' ? 'APPROVE' : 'REJECT'} karna hai?`);
+    if (!confirmed) return;
+    setBusy(true); setError('');
+    try {
+      const call = httpsCallable<{driverUid:string;decision:string;reason:string}, DecisionResponse>(functions, 'setDriverApproval');
+      await call({ driverUid: current.id, decision, reason: reason.trim() });
+      setItems(old => old.filter(item => item.id !== current.id));
+      setSelected('');
+      setReason('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Decision could not be saved.');
+    } finally { setBusy(false); }
+  };
+
+  if (!firebaseConfigured) return <section className="approval-workspace">
+    <div className="review-warning"><ShieldAlert size={18}/><span>Firebase configuration missing. Admin panel needs VITE_FIREBASE_* environment variables before live approvals can be enabled.</span></div>
+  </section>;
+
+  if (!authReady) return <section className="approval-workspace"><p>Checking admin session…</p></section>;
+
+  if (!user) return <section className="approval-workspace">
+    <div className="approval-heading"><div><p className="eyebrow">SECURE ADMIN ACCESS</p><h2>Admin sign in</h2><p>Only an account with the server-side admin permission can review drivers.</p></div><span className="preview-label"><ShieldAlert size={14}/> AUTH REQUIRED</span></div>
+    <form className="panel application-detail" onSubmit={login}>
+      <label className="review-note">Admin email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="username" required /></label>
+      <label className="review-note">Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" required /></label>
+      {error && <p className="error-message">{error}</p>}
+      <div className="review-actions"><button className="approve-action" disabled={busy}>{busy ? 'Signing in…' : 'Sign in securely'}</button></div>
+    </form>
+  </section>;
 
   return <section className="approval-workspace">
     <div className="approval-heading">
-      <div><p className="eyebrow">DRIVER OPERATIONS</p><h2>Driver verification</h2><p>Review identity and vehicle documents before enabling a driver.</p></div>
-      <span className="preview-label"><ShieldAlert size={14}/> PREVIEW DATA · NOT LIVE</span>
+      <div><p className="eyebrow">DRIVER OPERATIONS</p><h2>Driver verification</h2><p>Live pending applications · server-side admin authorization required.</p></div>
+      <button className="text-button" onClick={() => void signOut(auth!)}><LogOut size={15}/> Sign out</button>
     </div>
     <div className="approval-stats">
       <article><small>Pending review</small><strong>{items.length.toString().padStart(2, '0')}</strong></article>
       <article><small>Documents required</small><strong>04</strong></article>
       <article><small>Approval rule</small><strong>Admin only</strong></article>
     </div>
+    {error && <p className="error-message">{error}</p>}
     <div className="approval-layout">
       <div className="panel application-list">
-        <div className="panel-head"><div><h3>Applications</h3><p>Illustrative records for layout preview</p></div><span className="pending-chip"><Clock3 size={13}/> Pending</span></div>
+        <div className="panel-head"><div><h3>Applications</h3><p>Loaded from secured Cloud Function</p></div><span className="pending-chip"><Clock3 size={13}/> Live</span></div>
         <label className="approval-search"><Search size={15}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search name, vehicle or ID"/></label>
         <div className="application-items">{visible.map(item => <button key={item.id} className={selected === item.id ? 'application-item active' : 'application-item'} onClick={() => setSelected(item.id)}>
           <span className="applicant-avatar"><UserRound size={18}/></span><span className="applicant-copy"><b>{item.name}</b><small>{item.category} · {item.vehicle}</small><small>{item.id}</small></span><span className="item-chevron">›</span>
-        </button>)}{visible.length === 0 && <p className="empty">No applications match this search.</p>}</div>
+        </button>)}{loading && <p className="empty">Loading applications…</p>}{!loading && visible.length === 0 && <p className="empty">No pending applications found.</p>}</div>
       </div>
       {current ? <div className="panel application-detail">
-        <div className="panel-head"><div><h3>Application details</h3><p>{current.id} · Submitted {current.submitted}</p></div><span className="pending-chip"><Clock3 size={13}/> Pending</span></div>
-        <div className="driver-summary"><span className="large-avatar"><UserRound size={25}/></span><div><h3>{current.name}</h3><p>{current.phone}</p></div></div>
-        <div className="detail-grid"><div><small>Vehicle category</small><b>{current.category}</b></div><div><small>Registration number</small><b>{current.vehicle}</b></div></div>
-        <div className="document-heading"><h3>Required documents</h3><small>4 expected · files not connected</small></div>
-        <div className="document-list">{current.documents.map((doc, i) => <div className="document-row" key={doc}><span className="doc-icon">{i === 3 ? <FileImage size={17}/> : <FileText size={17}/>}</span><span><b>{doc}</b><small>Upload preview unavailable</small></span><span className="doc-status">Not loaded</span></div>)}</div>
-        <label className="review-note">Review note (optional)<textarea value={reason} onChange={e => setReason(e.target.value)} placeholder="Add a reason or internal note"/></label>
-        <div className="review-warning"><ShieldAlert size={16}/><span>Preview only. Approval actions are not connected to Firebase. Verify every original document before any real decision.</span></div>
-        <div className="review-actions"><button className="reject-action" onClick={() => markDemo('Rejected')}><XCircle size={16}/> Reject preview</button><button className="approve-action" onClick={() => markDemo('Approved')}><CheckCircle2 size={16}/> Approve preview</button></div>
-      </div> : <div className="panel empty-detail">No pending preview applications remain.</div>}
+        <div className="panel-head"><div><h3>Application details</h3><p>{current.id} · {current.submittedAt ? new Date(current.submittedAt).toLocaleString() : 'Submission time unavailable'}</p></div><span className="pending-chip"><Clock3 size={13}/> Pending</span></div>
+        <div className="driver-summary"><span className="large-avatar"><UserRound size={25}/></span><div><h3>{current.name}</h3><p>{current.phone || 'Phone unavailable'}</p></div></div>
+        <div className="detail-grid"><div><small>Vehicle category</small><b>{current.category}</b></div><div><small>Registration number</small><b>{current.vehicle}</b></div><div><small>Vehicle model</small><b>{current.vehicleModel || 'Not provided'}</b></div></div>
+        <div className="review-warning"><ShieldAlert size={16}/><span>Document file previews are not connected yet. Verify original documents through the approved secure review process before approving.</span></div>
+        <label className="review-note">Review note / rejection reason<textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={500} placeholder="Rejection ke liye reason required hai."/></label>
+        <div className="review-actions"><button className="reject-action" disabled={busy} onClick={() => void decide('rejected')}><XCircle size={16}/> Reject</button><button className="approve-action" disabled={busy} onClick={() => void decide('approved')}><CheckCircle2 size={16}/> Approve</button></div>
+      </div> : <div className="panel empty-detail">{loading ? 'Loading…' : 'No pending application selected.'}</div>}
     </div>
+    <button className="text-button" onClick={() => void loadApplications()} disabled={loading}>Refresh applications</button>
   </section>;
 }
