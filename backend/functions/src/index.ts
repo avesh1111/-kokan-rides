@@ -637,7 +637,7 @@ export const publishFareConfig = onCall(async (request) => {
   if (!allowedCategories.includes(category)) {
     throw new HttpsError("invalid-argument", "Unsupported ride category.");
   }
-  const fields = ["baseFare", "perKm", "perMinute", "minimumFare", "commissionPercent"] as const;
+  const fields = ["baseFare", "perKm", "perMinute", "minimumFare", "commissionPercent", "waitingCharge"] as const;
   const values: Record<string, number> = {};
   for (const field of fields) {
     const value = request.data?.[field];
