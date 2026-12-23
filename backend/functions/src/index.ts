@@ -404,6 +404,30 @@ export const setDriverAccountStatus = onCall(async (request) => {
   return { ok: true, driverUid, status };
 });
 
+export const getPublishedFareConfigs = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const snapshot = await db.collection("fareConfigs")
+    .where("status", "==", "published")
+    .orderBy("createdAt", "desc")
+    .limit(100)
+    .get();
+  const latest = new Map<string, Record<string, unknown>>();
+  for (const doc of snapshot.docs) {
+    const data = doc.data();
+    const category = data.category;
+    if (typeof category !== "string" || !allowedCategories.includes(category as RideCategory) || latest.has(category)) continue;
+    latest.set(category, {
+      category,
+      baseFare: data.baseFare,
+      perKm: data.perKm,
+      perMinute: data.perMinute,
+      minimumFare: data.minimumFare,
+      currency: "INR"
+    });
+  }
+  return { fares: Array.from(latest.values()) };
+});
+
 export const publishFareConfig = onCall(async (request) => {
   const adminUid = requireAdmin(request);
   const category = request.data?.category as RideCategory;
