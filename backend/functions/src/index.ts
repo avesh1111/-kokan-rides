@@ -625,6 +625,8 @@ export const getPublishedFareConfigs = onCall(async (request) => {
       perKm: data.perKm,
       perMinute: data.perMinute,
       minimumFare: data.minimumFare,
+      waitingCharge: data.waitingCharge ?? 0,
+      commissionPercent: data.commissionPercent,
       currency: "INR"
     });
   }
