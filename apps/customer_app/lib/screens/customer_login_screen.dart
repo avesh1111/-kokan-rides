@@ -47,17 +47,26 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
   Future<void> _verify() async {
     final id = _verificationId;
     if (id == null) return;
-    if (!RegExp(r'^\\d{6}
+    if (!RegExp(r'^\d{6}$').hasMatch(_otp.text.trim())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter the six-digit OTP.')),
+      );
+      return;
+    }
     setState(() => _busy = true);
     try {
       await _auth.verifyOtp(verificationId: id, smsCode: _otp.text.trim());
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Phone verified. Loading your account…')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Phone verified. Loading your account…')),
+      );
       // The parent app must observe FirebaseAuth.authStateChanges and load
       // the trusted customer profile before navigating to authenticated pages.
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Verification failed: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Verification failed: $error')),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
