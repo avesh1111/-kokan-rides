@@ -14,7 +14,7 @@ class CustomerMyRidesScreen extends StatefulWidget {
   State<CustomerMyRidesScreen> createState() => _CustomerMyRidesScreenState();
 }
 
-class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> {
+class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> with WidgetsBindingObserver {
   final _history = CustomerRideHistoryService();
   late Future<List<CustomerRideRecord>> _rides;
   String? _selectedRideId;
@@ -26,16 +26,33 @@ class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _rides = _history.loadMyRides();
-    // Poll the server-authoritative ride list while this page is visible.
-    // This is periodic refresh, not a Firestore real-time stream.
+    _startStatusPolling();
+  }
+
+  void _startStatusPolling() {
+    _statusTimer?.cancel();
+    // Poll only while this screen is visible. This is periodic refresh,
+    // not a Firestore real-time stream.
     _statusTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) _refresh(keepStartCode: true);
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refresh(keepStartCode: true);
+      _startStatusPolling();
+    } else {
+      _statusTimer?.cancel();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _statusTimer?.cancel();
     super.dispose();
   }
