@@ -94,6 +94,7 @@ class _RideCard extends StatelessWidget {
         if (ride.scheduledAt != null) Text('Pickup time: ${ride.scheduledAt!.toLocal()}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
         if (fare != null) Text('Fare: ₹${fare.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w800, color: _green)),
         Text('Payment: ${ride.paymentStatus} ${ride.paymentMethod == null ? '' : '· ${ride.paymentMethod!.toUpperCase()}'}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+        if (ride.status == 'completed') _RideReviewForm(rideId: ride.id),
         if (active) ...[
           const SizedBox(height: 10),
           if (onTrack != null) SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: onTrack, icon: const Icon(Icons.location_on_outlined), label: const Text('Track your ride'))),
@@ -104,6 +105,64 @@ class _RideCard extends StatelessWidget {
       ]),
     );
   }
+}
+
+class _RideReviewForm extends StatefulWidget {
+  const _RideReviewForm({required this.rideId});
+  final String rideId;
+  @override
+  State<_RideReviewForm> createState() => _RideReviewFormState();
+}
+
+class _RideReviewFormState extends State<_RideReviewForm> {
+  final _comment = TextEditingController();
+  final _service = CustomerRideTrackingService();
+  int _rating = 5;
+  bool _busy = false;
+  bool _submitted = false;
+
+  @override
+  void dispose() { _comment.dispose(); super.dispose(); }
+
+  Future<void> _submit() async {
+    if (_busy || _submitted) return;
+    setState(() => _busy = true);
+    try {
+      await _service.submitReview(rideId: widget.rideId, rating: _rating, comment: _comment.text.trim());
+      if (!mounted) return;
+      setState(() => _submitted = true);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Thank you! Your driver rating has been saved.')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Review could not be submitted: $error')));
+    } finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(top: 12),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: const Color(0xFFF5FAF6), borderRadius: BorderRadius.circular(11)),
+    child: _submitted
+      ? const Row(children: [Icon(Icons.check_circle, color: _green, size: 18), SizedBox(width: 8), Expanded(child: Text('Thanks for rating your driver.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _green)))])
+      : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Rate your ride', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+          const SizedBox(height: 7),
+          Row(children: List.generate(5, (index) => IconButton(
+            onPressed: _busy ? null : () => setState(() => _rating = index + 1),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            icon: Icon(index < _rating ? Icons.star : Icons.star_border, color: const Color(0xFFE6A323), size: 26),
+          ))),
+          TextField(controller: _comment, enabled: !_busy, maxLength: 500, maxLines: 2, decoration: const InputDecoration(hintText: 'Share feedback (optional)', isDense: true, border: OutlineInputBorder(), counterText: '')),
+          const SizedBox(height: 7),
+          SizedBox(width: double.infinity, child: FilledButton(
+            onPressed: _busy ? null : _submit,
+            style: FilledButton.styleFrom(backgroundColor: _green),
+            child: Text(_busy ? 'Submitting…' : 'Submit rating'),
+          )),
+        ]),
+  );
 }
 
 class _StatusPill extends StatelessWidget {
