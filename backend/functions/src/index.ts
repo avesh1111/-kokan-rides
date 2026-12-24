@@ -830,6 +830,122 @@ export const getCustomerRideTracking = onCall(async (request) => {
   };
 });
 
+export const submitRideSupportTicket = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const customerUid = request.auth.uid;
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const category = request.data?.category;
+  const descriptionValue = request.data?.description;
+  const allowed = ["driver_behaviour", "fare_or_payment", "lost_item", "safety", "ride_issue", "other"];
+  if (typeof category !== "string" || !allowed.includes(category)) {
+    throw new HttpsError("invalid-argument", "Choose a valid support category.");
+  }
+  if (typeof descriptionValue !== "string" || descriptionValue.trim().length < 10 || descriptionValue.trim().length > 1500) {
+    throw new HttpsError("invalid-argument", "Describe the issue in 10 to 1500 characters.");
+  }
+  const rideRef = db.collection("rides").doc(rideId);
+  const ticketRef = db.collection("supportTickets").doc();
+  const auditRef = db.collection("rideAuditLogs").doc();
+  await db.runTransaction(async (tx) => {
+    const rideSnap = await tx.get(rideRef);
+    if (!rideSnap.exists) throw new HttpsError("not-found", "Ride was not found.");
+    const ride = rideSnap.data()!;
+    if (ride.customerUid !== customerUid) throw new HttpsError("permission-denied", "You can only report your own ride.");
+    tx.create(ticketRef, {
+      rideId, customerUid,
+      driverUid: typeof ride.driverUid === "string" ? ride.driverUid : null,
+      category,
+      description: descriptionValue.trim(),
+      status: "open",
+      refundStatus: "not_requested",
+      refundAmount: null,
+      adminNote: null,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      rideId, actorUid: customerUid, actorRole: "customer",
+      action: "ride_support_ticket_created", ticketId: ticketRef.id,
+      category, createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, ticketId: ticketRef.id, status: "open" };
+});
+
+export const listMySupportTickets = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const snapshot = await db.collection("supportTickets")
+    .where("customerUid", "==", request.auth.uid)
+    .orderBy("createdAt", "desc").limit(50).get();
+  return { tickets: snapshot.docs.map(doc => {
+    const data = doc.data();
+    return {
+      id: doc.id, rideId: data.rideId, category: data.category,
+      description: data.description, status: data.status,
+      refundStatus: data.refundStatus, refundAmount: data.refundAmount,
+      adminNote: data.adminNote,
+      createdAt: asMillis(data.createdAt) || null
+    };
+  }) };
+});
+
+export const listSupportTicketsAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("supportTickets")
+    .orderBy("createdAt", "desc").limit(200).get();
+  return { tickets: snapshot.docs.map(doc => {
+    const data = doc.data();
+    return {
+      id: doc.id, rideId: data.rideId, customerUid: data.customerUid,
+      driverUid: data.driverUid, category: data.category,
+      description: data.description, status: data.status,
+      refundStatus: data.refundStatus, refundAmount: data.refundAmount,
+      adminNote: data.adminNote, createdAt: asMillis(data.createdAt) || null
+    };
+  }) };
+});
+
+export const updateSupportTicketAdmin = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const ticketId = requiredString(request.data?.ticketId, "ticketId");
+  const status = request.data?.status;
+  const refundStatus = request.data?.refundStatus;
+  const adminNoteValue = request.data?.adminNote;
+  const refundAmount = request.data?.refundAmount;
+  if (!["open", "investigating", "resolved", "rejected"].includes(status)) {
+    throw new HttpsError("invalid-argument", "Invalid ticket status.");
+  }
+  if (!["not_requested", "under_review", "approved", "declined", "processed"].includes(refundStatus)) {
+    throw new HttpsError("invalid-argument", "Invalid refund status.");
+  }
+  if (typeof adminNoteValue !== "string" || adminNoteValue.trim().length < 3 || adminNoteValue.trim().length > 1000) {
+    throw new HttpsError("invalid-argument", "Admin note must be 3 to 1000 characters.");
+  }
+  if (refundAmount !== null && refundAmount !== undefined &&
+      (typeof refundAmount !== "number" || !Number.isFinite(refundAmount) || refundAmount < 0 || refundAmount > 100000)) {
+    throw new HttpsError("invalid-argument", "Invalid refund amount.");
+  }
+  const ref = db.collection("supportTickets").doc(ticketId);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "Support ticket not found.");
+    tx.update(ref, {
+      status, refundStatus,
+      refundAmount: refundAmount ?? null,
+      adminNote: adminNoteValue.trim(),
+      updatedBy: adminUid,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      actorUid: adminUid, action: "support_ticket_updated",
+      ticketId, status, refundStatus, refundAmount: refundAmount ?? null,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, ticketId, status, refundStatus };
+});
+
 export const submitCustomerRideReview = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const customerUid = request.auth.uid;
