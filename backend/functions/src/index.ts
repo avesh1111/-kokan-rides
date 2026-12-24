@@ -404,6 +404,26 @@ export const setDriverAvailability = onCall(async (request) => {
   return { ok: true, online };
 });
 
+export const getMyDriverAvailability = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const uid = request.auth.uid;
+  const [driverSnap, presenceSnap] = await Promise.all([
+    db.collection("driverApplications").doc(uid).get(),
+    db.collection("driverPresence").doc(uid).get()
+  ]);
+  if (!driverSnap.exists) throw new HttpsError("not-found", "Driver application was not found.");
+  const approved = driverSnap.get("reviewStatus") === "approved";
+  const active = (driverSnap.get("accountStatus") ?? "active") === "active";
+  const online = presenceSnap.get("online") === true && approved && active;
+  return {
+    ok: true,
+    online,
+    reviewStatus: driverSnap.get("reviewStatus") ?? "pending",
+    accountStatus: driverSnap.get("accountStatus") ?? "active",
+    updatedAt: asMillis(presenceSnap.get("updatedAt")) || null
+  };
+});
+
 export const getMyDriverPerformance = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const uid = request.auth.uid;
