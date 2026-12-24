@@ -16,11 +16,11 @@
 
 ## Important limitations
 - This is an availability-session tracker, not verified attendance or proof that a driver was physically ready to accept a ride.
-- If the app is closed, killed, or loses connectivity while online, the session can remain open until the driver next sends an offline update. The current implementation does not have a scheduled stale-session closer.
+- A scheduled function checks every 15 minutes and auto-closes open sessions older than 12 hours. It also marks the driver offline when that session is still the active presence session. The closed duration is capped at the 12-hour threshold, not the later cleanup execution time.
 - No background GPS monitoring is introduced by this feature.
 - Session records are created/closed by the trusted callable; direct client writes should remain blocked by Firestore rules.
-- No admin manual attendance correction workflow is included yet.
+- Admins can correct an open session duration (0–24 hours) with a mandatory reason. The change is written to an admin audit log. The current admin correction control is shown only for open sessions.
 - Metrics are bounded by the latest records fetched (200 sessions per driver, 1,000 sessions and 1,000 earnings in the admin report), not an unlimited lifetime aggregate.
 
 ## Operational follow-up
-Before production, deploy reviewed Firestore rules and Functions, add automated tests for repeated toggles and interrupted sessions, decide a stale-session timeout policy, and validate performance aggregates against the final ride/payment ledger.
+Before production, deploy reviewed Firestore rules and Functions, add automated tests for repeated toggles and interrupted sessions, validate the 12-hour timeout against operating policy, add tests for stale cleanup and admin corrections, and validate performance aggregates against the final ride/payment ledger. The scheduled function requires Cloud Scheduler / billing availability in the Firebase project.
