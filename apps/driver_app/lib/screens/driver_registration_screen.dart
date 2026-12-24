@@ -36,6 +36,7 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
     'drivingLicense': 'Driving Licence',
     'vehicleRc': 'Vehicle RC',
     'vehiclePhoto': 'Vehicle Photo',
+    'profilePhoto': 'Driver Profile Photo',
   };
 
   @override
@@ -48,8 +49,8 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
 
   Future<void> _pick(String key) async {
     final result = await FilePicker.platform.pickFiles(
-      type: key == 'vehiclePhoto' ? FileType.image : FileType.custom,
-      allowedExtensions: key == 'vehiclePhoto' ? null : ['pdf', 'jpg', 'jpeg', 'png'],
+      type: (key == 'vehiclePhoto' || key == 'profilePhoto') ? FileType.image : FileType.custom,
+      allowedExtensions: (key == 'vehiclePhoto' || key == 'profilePhoto') ? null : ['pdf', 'jpg', 'jpeg', 'png'],
       withData: true,
       allowMultiple: false,
     );
@@ -169,9 +170,9 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
       const SizedBox(height: 12),
       TextField(controller: _vehicleModel, decoration: const InputDecoration(labelText: 'Vehicle make and model', border: OutlineInputBorder())),
       const SizedBox(height: 20),
-      const Text('Required documents', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+      const Text('Driver profile and required documents', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
       const SizedBox(height: 5),
-      const Text('PDF/JPG/PNG · Maximum 8 MB each', style: TextStyle(fontSize: 11, color: Colors.black54)),
+      const Text('Profile photo and vehicle photo: JPG/PNG · Other documents: PDF/JPG/PNG · Maximum 8 MB each', style: TextStyle(fontSize: 11, color: Colors.black54)),
       const SizedBox(height: 10),
       ..._required.entries.map((entry) => Card(child: ListTile(
         leading: Icon(_files.containsKey(entry.key) ? Icons.check_circle : Icons.upload_file, color: _files.containsKey(entry.key) ? _green : Colors.blueGrey),
