@@ -51,3 +51,12 @@
 
 ## Verification
 Source committed on `phase-1-admin-ui`. No build, static analysis, automated tests, Firestore index deployment or Cloud Functions deployment has been run.
+
+
+## Ride lifecycle notification centre
+- Customer and driver accounts use the private `users/{uid}/notifications` subcollection for persistent notification records.
+- Driver and customer apps can load the latest 100 records and mark individual notifications read.
+- Current persisted ride events include booking created, scheduled driver assignment, driver acceptance, cancellation, ride start and ride completion. Payout completion is also persisted for the driver.
+- Customer app has a notification entry point in the app bar; driver app has a notification centre panel.
+- These lifecycle records are currently in-app only. Push delivery is still explicitly best-effort for payout completion; ride lifecycle events are not all wired to FCM. No unread badge, bulk mark-read, pagination or notification retention policy is implemented.
+- Ride Now driver dispatch and lifecycle are not production-ready, so this event list reflects the existing backend flows and not a completed real-time dispatch system.
