@@ -1415,6 +1415,55 @@ export const createRideBooking = onCall(async (request) => {
   return { ok: true, rideId: rideRef.id, status: bookingType === "scheduled" ? "scheduled" : "searching", bookingType };
 });
 
+export const cancelMyRide = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const uid = request.auth.uid;
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const reason = requiredString(request.data?.reason, "reason");
+  if (reason.length > 500) throw new HttpsError("invalid-argument", "Reason must be 500 characters or fewer.");
+  const actorRole = request.data?.actorRole;
+  if (actorRole !== "customer" && actorRole !== "driver") throw new HttpsError("invalid-argument", "Invalid cancellation actor.");
+  const ref = db.collection("rides").doc(rideId);
+  const auditRef = db.collection("rideAuditLogs").doc();
+  let result: Record<string, unknown> = {};
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "Ride not found.");
+    const ride = snap.data()!;
+    const isCustomer = actorRole === "customer" && ride.customerUid === uid;
+    const isDriver = actorRole === "driver" && ride.driverUid === uid;
+    if (!isCustomer && !isDriver) throw new HttpsError("permission-denied", "You are not allowed to cancel this ride.");
+    const status = ride.status;
+    const allowed = isCustomer
+      ? ["scheduled", "searching", "driver_assigned", "driver_accepted"].includes(status)
+      : ["driver_assigned", "driver_accepted"].includes(status);
+    if (!allowed) throw new HttpsError("failed-precondition", "This ride can no longer be cancelled in its current status.");
+    const fare = typeof ride.fareSnapshot?.quotedFare === "number" ? ride.fareSnapshot.quotedFare : 0;
+    const fee = isCustomer && ["driver_assigned", "driver_accepted"].includes(status)
+      ? Math.min(100, Math.round(fare * 0.10 * 100) / 100) : 0;
+    const fromState = status;
+    tx.update(ref, {
+      status: "cancelled",
+      cancelledBy: actorRole,
+      cancellationReason: reason,
+      cancelledAt: FieldValue.serverTimestamp(),
+      cancellationFeeAmount: fee,
+      cancellationFeeStatus: fee > 0 ? "pending_review" : "not_applicable",
+      cancellationPolicyVersion: "2026-12-v1",
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      rideId, actorUid: uid, actorRole,
+      action: "ride_cancelled", fromState, toState: "cancelled",
+      reason, cancellationFeeAmount: fee,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    result = { ok: true, rideId, status: "cancelled", cancellationFeeAmount: fee,
+      cancellationFeeStatus: fee > 0 ? "pending_review" : "not_applicable" };
+  });
+  return result;
+});
+
 export const getPublishedFareConfigs = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const snapshot = await db.collection("fareConfigs")
