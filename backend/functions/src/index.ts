@@ -757,15 +757,12 @@ export const completeMyRide = onCall(async (request) => {
     }
     customerUid = typeof ride.customerUid === "string" ? ride.customerUid : "";
     finalFare = quoted;
-    tx.update(rideRef, {
-      status: "completed",
-      tripCompletedAt: FieldValue.serverTimestamp(),
-      finalFare,
-      paymentMethod,
-      paymentStatus: "pending",
-      driverLocation: FieldValue.delete(),
-      updatedAt: FieldValue.serverTimestamp()
-    });
+    const commissionPercent = typeof ride.fareSnapshot?.commissionPercent === "number" ? Math.max(0, Math.min(100, ride.fareSnapshot.commissionPercent)) : 0;
+    const platformFee = Math.round(finalFare * commissionPercent) / 100;
+    const driverGrossEarning = Math.round((finalFare - platformFee) * 100) / 100;
+    const earningRef = db.collection("driverEarnings").doc(rideId);
+    tx.create(earningRef, { rideId, driverUid, customerUid, grossFare: finalFare, commissionPercent, platformFee, driverGrossEarning, paymentMethod, paymentStatus: "pending_confirmation", payoutStatus: "not_ready", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+    tx.update(rideRef, { status: "completed", tripCompletedAt: FieldValue.serverTimestamp(), finalFare, paymentMethod, paymentStatus: "pending", driverLocation: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() });
     tx.create(auditRef, {
       rideId, actorUid: driverUid, actorRole: "driver", action: "ride_completed",
       paymentMethod, finalFare, fromState: "in_progress", toState: "completed",
@@ -776,6 +773,45 @@ export const completeMyRide = onCall(async (request) => {
   return { ok: true, rideId, status: "completed", finalFare, paymentStatus: "pending" };
 });
 
+export const listMyDriverEarnings = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const snapshot = await db.collection("driverEarnings").where("driverUid", "==", request.auth.uid).orderBy("createdAt", "desc").limit(100).get();
+  const earnings = snapshot.docs.map(doc => { const d = doc.data(); return { rideId: d.rideId, grossFare: d.grossFare, commissionPercent: d.commissionPercent, platformFee: d.platformFee, driverGrossEarning: d.driverGrossEarning, paymentMethod: d.paymentMethod, paymentStatus: d.paymentStatus, payoutStatus: d.payoutStatus, payoutReference: d.payoutReference ?? null, createdAt: d.createdAt?.toMillis?.() ?? null }; });
+  const total = earnings.reduce((sum, row) => sum + (typeof row.driverGrossEarning === "number" ? row.driverGrossEarning : 0), 0);
+  const paid = earnings.filter(row => row.payoutStatus === "paid").reduce((sum, row) => sum + (typeof row.driverGrossEarning === "number" ? row.driverGrossEarning : 0), 0);
+  return { earnings, totals: { recorded: Math.round(total * 100) / 100, paid: Math.round(paid * 100) / 100, pending: Math.round((total - paid) * 100) / 100 } };
+});
+
+export const listDriverEarningsAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("driverEarnings").orderBy("createdAt", "desc").limit(200).get();
+  return { earnings: snapshot.docs.map(doc => { const d = doc.data(); return { rideId: d.rideId, driverUid: d.driverUid, grossFare: d.grossFare, commissionPercent: d.commissionPercent, platformFee: d.platformFee, driverGrossEarning: d.driverGrossEarning, paymentMethod: d.paymentMethod, paymentStatus: d.paymentStatus, payoutStatus: d.payoutStatus, payoutReference: d.payoutReference ?? null, createdAt: d.createdAt?.toMillis?.() ?? null }; }) };
+});
+
+export const updateDriverEarningAdmin = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const paymentStatus = request.data?.paymentStatus;
+  const payoutStatus = request.data?.payoutStatus;
+  const payoutReference = typeof request.data?.payoutReference === "string" ? request.data.payoutReference.trim() : "";
+  const note = requiredString(request.data?.note, "note");
+  if (!["pending_confirmation", "confirmed", "disputed"].includes(paymentStatus)) throw new HttpsError("invalid-argument", "Invalid payment status.");
+  if (!["not_ready", "ready", "paid", "on_hold"].includes(payoutStatus)) throw new HttpsError("invalid-argument", "Invalid payout status.");
+  if (payoutStatus === "paid" && (paymentStatus !== "confirmed" || payoutReference.length < 4)) throw new HttpsError("failed-precondition", "Confirm payment and enter a payout reference before marking paid.");
+  if (note.length > 1000) throw new HttpsError("invalid-argument", "Note is too long.");
+  const earningRef = db.collection("driverEarnings").doc(rideId);
+  const rideRef = db.collection("rides").doc(rideId);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async tx => {
+    const earningSnap = await tx.get(earningRef);
+    if (!earningSnap.exists) throw new HttpsError("not-found", "Earning record not found.");
+    const earning = earningSnap.data()!;
+    tx.update(earningRef, { paymentStatus, payoutStatus, payoutReference: payoutReference || null, adminNote: note, updatedBy: adminUid, updatedAt: FieldValue.serverTimestamp(), ...(payoutStatus === "paid" ? { paidAt: FieldValue.serverTimestamp() } : {}) });
+    tx.update(rideRef, { paymentStatus: paymentStatus === "confirmed" ? "paid" : paymentStatus, updatedAt: FieldValue.serverTimestamp() });
+    tx.create(auditRef, { actorUid: adminUid, action: "driver_earning_updated", rideId, driverUid: earning.driverUid, paymentStatus, payoutStatus, payoutReference: payoutReference || null, note, createdAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true, rideId, paymentStatus, payoutStatus };
+});
 export const updateMyActiveRideLocation = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const driverUid = request.auth.uid;
@@ -1281,6 +1317,7 @@ export const createFareQuote = onCall(
       fare,
       currency: "INR",
       fareConfigId: fareSnapshot.docs[0].id,
+      commissionPercent: typeof config.commissionPercent === "number" ? config.commissionPercent : 0,
       status: "quoted",
       createdAt: FieldValue.serverTimestamp(),
       expiresAt: new Date(now + 2 * 60 * 1000)
@@ -1380,6 +1417,7 @@ export const createRideBooking = onCall(async (request) => {
       fareSnapshot: {
         quoteId,
         fareConfigId: quote.fareConfigId,
+        commissionPercent: typeof quote.commissionPercent === "number" ? quote.commissionPercent : 0,
         quotedFare: quote.fare,
         currency: quote.currency ?? "INR",
         quotedAt: quote.createdAt ?? FieldValue.serverTimestamp()
