@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'screens/customer_login_screen.dart';
 import 'services/customer_profile_service.dart';
 import 'services/fare_config_service.dart';
