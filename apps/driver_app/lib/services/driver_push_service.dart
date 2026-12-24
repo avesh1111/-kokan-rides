@@ -55,4 +55,11 @@ class DriverPushService {
   }
 
   Stream<RemoteMessage> get foregroundMessages => FirebaseMessaging.onMessage;
+
+  /// Emitted when the user taps a notification while the app is in background.
+  Stream<RemoteMessage> get openedFromBackground =>
+      FirebaseMessaging.onMessageOpenedApp;
+
+  /// Returns the notification that launched a terminated app, if any.
+  Future<RemoteMessage?> getInitialMessage() => _messaging.getInitialMessage();
 }
