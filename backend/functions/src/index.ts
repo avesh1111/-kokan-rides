@@ -6,6 +6,7 @@ import { getStorage } from "firebase-admin/storage";
 import { getMessaging } from "firebase-admin/messaging";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 
 initializeApp();
 const db = getFirestore();
@@ -482,6 +483,77 @@ export const listDriverPerformanceAdmin = onCall(async (request) => {
       ratingCount: typeof d.ratingCount === "number" ? d.ratingCount : 0
     };
   }) };
+});
+
+
+export const closeStaleDriverOnlineSessions = onSchedule("every 15 minutes", async () => {
+  const now = Date.now();
+  const staleBefore = now - 12 * 60 * 60 * 1000;
+  const stale = await db.collection("driverOnlineSessions")
+    .where("status", "==", "open")
+    .where("startedAt", "<=", new Date(staleBefore))
+    .limit(200)
+    .get();
+  for (const session of stale.docs) {
+    const driverUid = String(session.get("driverUid") ?? "");
+    if (!driverUid) continue;
+    const presenceRef = db.collection("driverPresence").doc(driverUid);
+    const driverRef = db.collection("driverApplications").doc(driverUid);
+    await db.runTransaction(async tx => {
+      const [freshSession, presence] = await Promise.all([tx.get(session.ref), tx.get(presenceRef)]);
+      if (!freshSession.exists || freshSession.get("status") !== "open") return;
+      const startedAt = asMillis(freshSession.get("startedAt"));
+      if (!startedAt || startedAt > staleBefore) return;
+      const closedAt = new Date(staleBefore);
+      tx.update(session.ref, {
+        endedAt: closedAt,
+        durationSeconds: Math.max(0, Math.floor((closedAt.getTime() - startedAt) / 1000)),
+        status: "auto_closed_stale",
+        closeReason: "No offline update received within 12 hours",
+        autoClosedAt: new Date(now)
+      });
+      if (presence.get("activeSessionId") === session.id) {
+        tx.set(presenceRef, { online: false, status: "offline", activeSessionId: null, updatedAt: new Date(now) }, { merge: true });
+        tx.set(driverRef, { online: false, presenceUpdatedAt: new Date(now) }, { merge: true });
+      }
+    });
+  }
+});
+
+export const correctDriverAttendanceAdmin = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const sessionId = requiredString(request.data?.sessionId, "sessionId");
+  const durationSeconds = request.data?.durationSeconds;
+  const note = requiredString(request.data?.note, "note");
+  if (!Number.isInteger(durationSeconds) || durationSeconds < 0 || durationSeconds > 24 * 60 * 60) {
+    throw new HttpsError("invalid-argument", "Duration must be between 0 and 24 hours in whole seconds.");
+  }
+  if (note.length < 8 || note.length > 1000) throw new HttpsError("invalid-argument", "Correction reason must be 8 to 1000 characters.");
+  const sessionRef = db.collection("driverOnlineSessions").doc(sessionId);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async tx => {
+    const session = await tx.get(sessionRef);
+    if (!session.exists) throw new HttpsError("not-found", "Attendance session not found.");
+    const d = session.data()!;
+    const startedAt = asMillis(d.startedAt);
+    if (!startedAt) throw new HttpsError("failed-precondition", "Session start time is unavailable.");
+    const endedAt = new Date(startedAt + durationSeconds * 1000);
+    const presenceRef = db.collection("driverPresence").doc(String(d.driverUid));
+    const presence = await tx.get(presenceRef);
+    tx.update(sessionRef, {
+      endedAt, durationSeconds, status: "admin_corrected",
+      correctionNote: note, correctedBy: adminUid, correctedAt: FieldValue.serverTimestamp()
+    });
+    if (presence.get("activeSessionId") === sessionId) {
+      tx.set(presenceRef, { online: false, status: "offline", activeSessionId: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      tx.set(db.collection("driverApplications").doc(String(d.driverUid)), { online: false, presenceUpdatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    }
+    tx.create(auditRef, {
+      actorUid: adminUid, action: "driver_attendance_corrected", sessionId,
+      driverUid: d.driverUid, durationSeconds, note, createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, sessionId, durationSeconds };
 });
 
 
