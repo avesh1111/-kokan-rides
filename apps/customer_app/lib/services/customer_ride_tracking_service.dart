@@ -45,6 +45,13 @@ class CustomerRideTrackingService {
     );
   }
 
+  Future<String> submitSupportTicket({required String rideId, required String category, required String description}) async {
+    final result = await _functions.httpsCallable('submitRideSupportTicket').call<Map<String, dynamic>>({
+      'rideId': rideId, 'category': category, 'description': description,
+    });
+    return result.data['ticketId'] as String;
+  }
+
   Future<void> submitReview({required String rideId, required int rating, required String comment}) async {
     await _functions.httpsCallable('submitCustomerRideReview').call({
       'rideId': rideId,
