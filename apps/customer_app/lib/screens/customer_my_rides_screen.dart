@@ -284,7 +284,7 @@ class CustomerActiveRideTrackingScreen extends StatefulWidget {
   State<CustomerActiveRideTrackingScreen> createState() => _CustomerActiveRideTrackingScreenState();
 }
 
-class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTrackingScreen> {
+class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTrackingScreen> with WidgetsBindingObserver {
   final _service = CustomerRideTrackingService();
   RideTrackingSnapshot? _snapshot;
   Future<CustomerRideDriverDetails>? _driverDetails;
@@ -296,15 +296,39 @@ class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTra
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     _driverDetails = _service.getDriverDetails(widget.ride.id);
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _timer?.cancel();
+    if (_snapshot?.isTerminal == true) return;
     _timer = Timer.periodic(const Duration(seconds: 15), (_) => _load());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (_snapshot?.isTerminal != true) {
+        _load();
+        _startPolling();
+      }
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _timer?.cancel();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
-    _mapController?.dispose();
+    final controller = _mapController;
+    _mapController = null;
+    controller?.dispose();
     super.dispose();
   }
 
