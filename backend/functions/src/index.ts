@@ -985,14 +985,14 @@ export const submitCustomerRideReview = onCall(async (request) => {
     const previousTotal = typeof driver.ratingTotal === "number" ? driver.ratingTotal : 0;
     const ratingCount = previousCount + 1;
     const ratingTotal = previousTotal + rating;
-    tx.create(reviewRef, {
-      rideId, customerUid, driverUid, rating, comment: commentValue.trim(),
-      createdAt: FieldValue.serverTimestamp()
-    });
     tx.update(driverRef, {
       ratingCount, ratingTotal,
       averageRating: Math.round((ratingTotal / ratingCount) * 100) / 100,
       updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(reviewRef, {
+      rideId, customerUid, driverUid, rating, comment: commentValue.trim(),
+      createdAt: FieldValue.serverTimestamp()
     });
     tx.update(rideRef, { reviewSubmitted: true, reviewRating: rating, reviewSubmittedAt: FieldValue.serverTimestamp() });
     tx.create(auditRef, {
