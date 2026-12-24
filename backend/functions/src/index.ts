@@ -1119,6 +1119,32 @@ export const listAdminAnnouncements = onCall(async (request) => {
   }) };
 });
 
+export const listAdminLiveDriverLocations = onCall(async (request) => {
+  requireAdmin(request);
+  const cutoff = Date.now() - 5 * 60 * 1000;
+  const [presenceSnap, ridesSnap] = await Promise.all([
+    db.collection("driverPresence").where("online", "==", true).limit(500).get(),
+    db.collection("rides").where("status", "in", ["driver_accepted", "in_progress", "started"]).limit(500).get()
+  ]);
+  const online = new Map(presenceSnap.docs.map(doc => [doc.id, doc.data()]));
+  const activeRides = ridesSnap.docs.filter(doc => {
+    const loc = doc.get("driverLocation");
+    return typeof doc.get("driverUid") === "string" && loc &&
+      typeof loc.latitude === "number" && typeof loc.longitude === "number" &&
+      asMillis(loc.updatedAt) >= cutoff;
+  });
+  const driverIds = [...new Set(activeRides.map(doc => String(doc.get("driverUid"))))];
+  const profiles = await Promise.all(driverIds.map(uid => db.collection("driverApplications").doc(uid).get()));
+  const profileMap = new Map(profiles.map(doc => [doc.id, doc.data() ?? {}]));
+  return { generatedAt: Date.now(), onlineDrivers: online.size, locations: activeRides.map(doc => {
+    const d = doc.data(); const uid = String(d.driverUid); const loc = d.driverLocation; const profile = profileMap.get(uid) ?? {};
+    return { rideId: doc.id, driverUid: uid, driverName: String(profile.driverName ?? "Driver"),
+      vehicleNumber: String(profile.vehicleNumber ?? ""), category: String(profile.category ?? d.category ?? ""),
+      latitude: loc.latitude, longitude: loc.longitude, accuracy: typeof loc.accuracy === "number" ? loc.accuracy : null,
+      updatedAt: asMillis(loc.updatedAt), rideStatus: String(d.status ?? "unknown"), online: online.has(uid) };
+  }) };
+});
+
 export const getAdminLiveDashboard = onCall(async (request) => {
   requireAdmin(request);
   const now = new Date();
