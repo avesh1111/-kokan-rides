@@ -1036,6 +1036,39 @@ export const listMyDriverEarnings = onCall(async (request) => {
   return { earnings, totals: { recorded: Math.round(total * 100) / 100, paid: Math.round(paid * 100) / 100, pending: Math.round((total - paid) * 100) / 100 } };
 });
 
+export const sendAdminAnnouncement = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const title = requiredString(request.data?.title, "title");
+  const body = requiredString(request.data?.body, "body");
+  const audience = request.data?.audience;
+  if (title.length > 90 || body.length > 1000) throw new HttpsError("invalid-argument", "Title or message is too long.");
+  if (!["all", "drivers", "customers"].includes(audience)) throw new HttpsError("invalid-argument", "Choose a valid audience.");
+  let query: FirebaseFirestore.Query = db.collection("users");
+  if (audience !== "all") query = query.where("role", "==", audience === "drivers" ? "driver" : "customer");
+  const recipients = await query.limit(450).get();
+  if (recipients.empty) return { ok: true, sent: 0, audience, truncated: false };
+  const batch = db.batch();
+  const announcementId = db.collection("adminAnnouncements").doc().id;
+  for (const userDoc of recipients.docs) {
+    const notificationRef = userDoc.ref.collection("notifications").doc();
+    batch.create(notificationRef, { title, body, type: "admin_announcement", announcementId, audience, isRead: false, createdAt: FieldValue.serverTimestamp() });
+  }
+  const announcementRef = db.collection("adminAnnouncements").doc(announcementId);
+  batch.create(announcementRef, { title, body, audience, recipientCount: recipients.size, createdBy: adminUid, createdAt: FieldValue.serverTimestamp(), delivery: "in_app" });
+  batch.create(db.collection("adminAuditLogs").doc(), { actorUid: adminUid, action: "announcement_sent", announcementId, audience, recipientCount: recipients.size, title, createdAt: FieldValue.serverTimestamp() });
+  await batch.commit();
+  return { ok: true, announcementId, sent: recipients.size, audience, truncated: recipients.size === 450 };
+});
+
+export const listAdminAnnouncements = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("adminAnnouncements").orderBy("createdAt", "desc").limit(100).get();
+  return { announcements: snapshot.docs.map(doc => {
+    const d = doc.data();
+    return { id: doc.id, title: String(d.title ?? ""), body: String(d.body ?? ""), audience: String(d.audience ?? "all"), recipientCount: Number(d.recipientCount ?? 0), createdAt: asMillis(d.createdAt), delivery: String(d.delivery ?? "in_app") };
+  }) };
+});
+
 export const listMyNotifications = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const snapshot = await db.collection("users").doc(request.auth.uid).collection("notifications")
