@@ -6,7 +6,6 @@ class DriverAuthService {
   DriverAuthService({FirebaseAuth? auth}) : _auth = auth ?? FirebaseAuth.instance;
 
   final FirebaseAuth _auth;
-  ConfirmationResult? _webConfirmation;
 
   Future<void> sendOtp({
     required String phoneNumber,
