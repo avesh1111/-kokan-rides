@@ -830,6 +830,63 @@ export const getCustomerRideTracking = onCall(async (request) => {
   };
 });
 
+export const submitCustomerRideReview = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const customerUid = request.auth.uid;
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const rating = request.data?.rating;
+  const commentValue = request.data?.comment;
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    throw new HttpsError("invalid-argument", "Choose a rating from 1 to 5 stars.");
+  }
+  if (typeof commentValue !== "string" || commentValue.trim().length > 500) {
+    throw new HttpsError("invalid-argument", "Review must be 500 characters or fewer.");
+  }
+  const rideRef = db.collection("rides").doc(rideId);
+  const reviewRef = db.collection("rideReviews").doc(rideId);
+  const auditRef = db.collection("rideAuditLogs").doc();
+  let driverUid = "";
+  await db.runTransaction(async (tx) => {
+    const rideSnap = await tx.get(rideRef);
+    if (!rideSnap.exists) throw new HttpsError("not-found", "Ride was not found.");
+    const ride = rideSnap.data()!;
+    if (ride.customerUid !== customerUid) {
+      throw new HttpsError("permission-denied", "You can only review your own ride.");
+    }
+    if (ride.status !== "completed" || typeof ride.driverUid !== "string") {
+      throw new HttpsError("failed-precondition", "You can review only a completed ride with an assigned driver.");
+    }
+    const existing = await tx.get(reviewRef);
+    if (existing.exists) throw new HttpsError("already-exists", "This ride has already been reviewed.");
+    driverUid = ride.driverUid;
+    const driverRef = db.collection("driverApplications").doc(driverUid);
+    const driverSnap = await tx.get(driverRef);
+    if (!driverSnap.exists || driverSnap.get("reviewStatus") !== "approved") {
+      throw new HttpsError("failed-precondition", "Verified driver profile is unavailable.");
+    }
+    const driver = driverSnap.data()!;
+    const previousCount = Number.isInteger(driver.ratingCount) ? driver.ratingCount : 0;
+    const previousTotal = typeof driver.ratingTotal === "number" ? driver.ratingTotal : 0;
+    const ratingCount = previousCount + 1;
+    const ratingTotal = previousTotal + rating;
+    tx.create(reviewRef, {
+      rideId, customerUid, driverUid, rating, comment: commentValue.trim(),
+      createdAt: FieldValue.serverTimestamp()
+    });
+    tx.update(driverRef, {
+      ratingCount, ratingTotal,
+      averageRating: Math.round((ratingTotal / ratingCount) * 100) / 100,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.update(rideRef, { reviewSubmitted: true, reviewRating: rating, reviewSubmittedAt: FieldValue.serverTimestamp() });
+    tx.create(auditRef, {
+      rideId, actorUid: customerUid, actorRole: "customer", action: "ride_review_submitted",
+      driverUid, rating, createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, rideId, driverUid };
+});
+
 export const getCustomerRideDriverDetails = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const rideId = requiredString(request.data?.rideId, "rideId");
@@ -868,6 +925,8 @@ export const getCustomerRideDriverDetails = onCall(async (request) => {
     vehicleNumber: typeof driver.vehicleNumber === "string" ? driver.vehicleNumber : null,
     vehicleModel: typeof driver.vehicleModel === "string" ? driver.vehicleModel : null,
     category: typeof driver.category === "string" ? driver.category : null,
+    averageRating: typeof driver.averageRating === "number" ? driver.averageRating : null,
+    ratingCount: Number.isInteger(driver.ratingCount) ? driver.ratingCount : 0,
     profilePhotoUrl
   };
 });
