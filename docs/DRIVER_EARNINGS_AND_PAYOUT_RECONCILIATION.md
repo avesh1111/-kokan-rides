@@ -15,7 +15,10 @@
 ## Admin reconciliation
 - Admin confirms customer cash/UPI collection as confirmed, pending or disputed.
 - Admin can set payout state: not ready, ready, on hold or paid.
-- Marking payout paid requires customer payment status confirmed and a payout reference.
+- Maker-checker control: an admin prepares a payout by setting it to ready; a different admin must mark it paid after customer payment is confirmed and a transaction reference is supplied.
+- Payout references are claimed transactionally in a dedicated collection and cannot be reused for a different ride.
+- A payout already marked paid is locked against being reset or paid again.
+- Preparation and approval admin UIDs are retained on the earning record and exposed in the admin workspace.
 - Every admin update is written to `adminAuditLogs`.
 - Driver-facing totals are derived from recorded earning rows, not a bank balance.
 
@@ -32,7 +35,7 @@
 
 ## Safety and accounting
 - No payout should be initiated from this UI; it is an admin reconciliation record only.
-- Before launch, add maker-checker approval for payouts, immutable accounting journal entries, reconciliation reports, duplicate-payment controls and a tested payment provider integration.
+- Before launch, independently test maker-checker approval and duplicate-reference guards, add immutable accounting journal entries, full-period reconciliation, role separation and a tested payment provider integration. Current payout records still depend on admins accurately entering the real bank/UPI transaction reference.
 - Review applicable tax, invoicing, aggregator and driver settlement requirements with a qualified professional.
 
 ## Commits
