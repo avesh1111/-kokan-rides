@@ -37,6 +37,7 @@ class DriverRideLocationService {
   }
 
   Future<void> publishCurrentPosition(String rideId) async {
+    if (_disposed) throw StateError('Location service has been disposed.');
     await _ensureForegroundPermission();
     final position = await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(
@@ -44,6 +45,7 @@ class DriverRideLocationService {
         timeLimit: Duration(seconds: 15),
       ),
     );
+    if (_disposed) throw StateError('Location service has been disposed.');
     await _publish(rideId, position);
   }
 
@@ -96,7 +98,7 @@ class DriverRideLocationService {
   }
 
   Future<void> _publish(String rideId, Position position) async {
-    if (_publishing.contains(rideId)) return;
+    if (_disposed || _publishing.contains(rideId)) return;
     _publishing.add(rideId);
     try {
       await _functions.httpsCallable('updateMyActiveRideLocation').call({
