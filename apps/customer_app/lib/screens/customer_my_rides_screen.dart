@@ -95,6 +95,7 @@ class _RideCard extends StatelessWidget {
         if (fare != null) Text('Fare: ₹${fare.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w800, color: _green)),
         Text('Payment: ${ride.paymentStatus} ${ride.paymentMethod == null ? '' : '· ${ride.paymentMethod!.toUpperCase()}'}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
         if (ride.status == 'completed') _RideReviewForm(rideId: ride.id),
+        _RideSupportForm(rideId: ride.id),
         if (active) ...[
           const SizedBox(height: 10),
           if (onTrack != null) SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: onTrack, icon: const Icon(Icons.location_on_outlined), label: const Text('Track your ride'))),
@@ -161,6 +162,64 @@ class _RideReviewFormState extends State<_RideReviewForm> {
             style: FilledButton.styleFrom(backgroundColor: _green),
             child: Text(_busy ? 'Submitting…' : 'Submit rating'),
           )),
+        ]),
+  );
+}
+
+class _RideSupportForm extends StatefulWidget {
+  const _RideSupportForm({required this.rideId});
+  final String rideId;
+  @override
+  State<_RideSupportForm> createState() => _RideSupportFormState();
+}
+
+class _RideSupportFormState extends State<_RideSupportForm> {
+  final _description = TextEditingController();
+  final _service = CustomerRideTrackingService();
+  String _category = 'ride_issue';
+  bool _busy = false;
+  String? _ticketId;
+  @override
+  void dispose() { _description.dispose(); super.dispose(); }
+
+  Future<void> _send() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final id = await _service.submitSupportTicket(rideId: widget.rideId, category: _category, description: _description.text.trim());
+      if (mounted) setState(() => _ticketId = id);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Support request failed: $error')));
+    } finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(top: 10),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: const Color(0xFFF7FAF8), borderRadius: BorderRadius.circular(11)),
+    child: _ticketId != null
+      ? Text('Support ticket submitted: $_ticketId', style: const TextStyle(color: _green, fontWeight: FontWeight.w700, fontSize: 11))
+      : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Need help with this ride?', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            value: _category,
+            decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), labelText: 'Issue category'),
+            items: const [
+              DropdownMenuItem(value: 'ride_issue', child: Text('Ride issue')),
+              DropdownMenuItem(value: 'driver_behaviour', child: Text('Driver behaviour')),
+              DropdownMenuItem(value: 'fare_or_payment', child: Text('Fare or payment')),
+              DropdownMenuItem(value: 'lost_item', child: Text('Lost item')),
+              DropdownMenuItem(value: 'safety', child: Text('Safety concern')),
+              DropdownMenuItem(value: 'other', child: Text('Other')),
+            ],
+            onChanged: _busy ? null : (value) => setState(() => _category = value ?? 'ride_issue'),
+          ),
+          const SizedBox(height: 8),
+          TextField(controller: _description, enabled: !_busy, maxLength: 1500, minLines: 2, maxLines: 4, decoration: const InputDecoration(hintText: 'Describe your issue (10–1500 characters)', border: OutlineInputBorder(), counterText: '')),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: _busy ? null : _send, icon: const Icon(Icons.support_agent), label: Text(_busy ? 'Submitting…' : 'Contact support / request review'))),
         ]),
   );
 }
