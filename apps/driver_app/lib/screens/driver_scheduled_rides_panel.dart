@@ -16,26 +16,23 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> {
   final Set<String> busy = {};
   final lifecycle = DriverRideLifecycleService();
   final locationService = DriverRideLocationService();
-  final Map<String, Timer> locationTimers = {};
   final Map<String, TextEditingController> otpInputs = {};
   final Map<String, String> paymentMethods = {};
 
   @override
-  void dispose() { for (final timer in locationTimers.values) { timer.cancel(); } for (final controller in otpInputs.values) { controller.dispose(); } super.dispose(); }
+  void dispose() { locationService.dispose(); for (final controller in otpInputs.values) { controller.dispose(); } super.dispose(); }
 
   @override
   void initState() { super.initState(); rides = service.loadAssigned(); }
   void refresh() => setState(() { rides = service.loadAssigned(); });
 
   void _startLocationSharing(String rideId) {
-    if (locationTimers.containsKey(rideId)) return;
-    locationService.publishCurrentPosition(rideId).catchError((error) {});
-    locationTimers[rideId] = Timer.periodic(const Duration(seconds: 15), (_) {
-      locationService.publishCurrentPosition(rideId).catchError((error) {});
-    });
+    locationService.startForegroundSharing(rideId).catchError((error) {});
   }
 
-  void _stopLocationSharing(String rideId) { locationTimers.remove(rideId)?.cancel(); }
+  void _stopLocationSharing(String rideId) {
+    locationService.stopSharing(rideId);
+  }
 
   Future<void> respond(DriverScheduledRide ride, bool accept) async {
     if (busy.contains(ride.id)) return;
@@ -122,7 +119,7 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> {
               SizedBox(width: double.infinity, child: FilledButton(onPressed: busy.contains(ride.id) ? null : () => startRide(ride), child: const Text('Verify OTP & Start Ride'))),
             ]),
             if (ride.status == 'in_progress') Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Builder(builder: (context) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _startLocationSharing(ride.id); }); return const Text('Sharing GPS location while this screen is open.', style: TextStyle(fontSize: 11, color: Color(0xFF079957))); }),
+              Builder(builder: (context) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _startLocationSharing(ride.id); }); return const Text('Sharing GPS location while Kokan Rides is open.', style: TextStyle(fontSize: 11, color: Color(0xFF079957))); }),
               const Text('Ride is in progress.', style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF079957))),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(value: paymentMethods[ride.id] ?? 'cash', decoration: const InputDecoration(labelText: 'Payment method', border: OutlineInputBorder()), items: const [DropdownMenuItem(value: 'cash', child: Text('Cash')), DropdownMenuItem(value: 'upi', child: Text('UPI'))], onChanged: (value) { if (value != null) setState(() => paymentMethods[ride.id] = value); }),
