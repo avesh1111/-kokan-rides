@@ -702,6 +702,10 @@ export const assignScheduledRideDriver = onCall(async (request) => {
       assignmentReason: reason,
       updatedAt: FieldValue.serverTimestamp()
     });
+    const customerNotificationRef = db.collection("users").doc(String(ride.customerUid)).collection("notifications").doc();
+    const driverNotificationRef = db.collection("users").doc(driverUid).collection("notifications").doc();
+    tx.create(customerNotificationRef, { title: "Driver assigned", body: "A driver has been assigned to your scheduled ride.", type: "ride_driver_assigned", rideId, isRead: false, createdAt: FieldValue.serverTimestamp() });
+    tx.create(driverNotificationRef, { title: "New scheduled ride", body: "A scheduled ride has been assigned to you. Open Trips to accept or decline.", type: "ride_driver_assigned", rideId, isRead: false, createdAt: FieldValue.serverTimestamp() });
     tx.create(auditRef, {
       rideId,
       actorUid: adminUid,
@@ -795,6 +799,10 @@ export const respondToScheduledRideAssignment = onCall(async (request) => {
       driverResponseReason: reason || null,
       updatedAt: FieldValue.serverTimestamp()
     });
+    if (decision === "accept" && customerUid) {
+      const notificationRef = db.collection("users").doc(customerUid).collection("notifications").doc();
+      tx.create(notificationRef, { title: "Driver accepted your ride", body: "Your driver has accepted the scheduled ride.", type: "ride_driver_accepted", rideId, isRead: false, createdAt: FieldValue.serverTimestamp() });
+    }
     tx.create(auditRef, {
       rideId,
       actorUid: driverUid,
@@ -923,6 +931,10 @@ export const startRideWithOtp = onCall(async (request) => {
       startOtpAttempts: FieldValue.delete(),
       updatedAt: FieldValue.serverTimestamp()
     });
+    if (customerUid) {
+      const notificationRef = db.collection("users").doc(customerUid).collection("notifications").doc();
+      tx.create(notificationRef, { title: "Your ride has started", body: "Your Kokan Rides trip is now in progress.", type: "ride_started", rideId, isRead: false, createdAt: FieldValue.serverTimestamp() });
+    }
     tx.create(auditRef, {
       rideId, actorUid: driverUid, actorRole: "driver", action: "ride_started",
       fromState: "driver_accepted", toState: "in_progress",
@@ -966,6 +978,10 @@ export const completeMyRide = onCall(async (request) => {
     const earningRef = db.collection("driverEarnings").doc(rideId);
     tx.create(earningRef, { rideId, driverUid, customerUid, grossFare: finalFare, commissionPercent, platformFee, driverGrossEarning, paymentMethod, paymentStatus: "pending_confirmation", payoutStatus: "not_ready", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
     tx.update(rideRef, { status: "completed", tripCompletedAt: FieldValue.serverTimestamp(), finalFare, paymentMethod, paymentStatus: "pending", driverLocation: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() });
+    if (customerUid) {
+      const notificationRef = db.collection("users").doc(customerUid).collection("notifications").doc();
+      tx.create(notificationRef, { title: "Ride completed", body: "Your ride is complete. You can now review your driver.", type: "ride_completed", rideId, isRead: false, createdAt: FieldValue.serverTimestamp() });
+    }
     tx.create(auditRef, {
       rideId, actorUid: driverUid, actorRole: "driver", action: "ride_completed",
       paymentMethod, finalFare, fromState: "in_progress", toState: "completed",
@@ -1810,6 +1826,8 @@ export const createRideBooking = onCall(async (request) => {
       usedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp()
     });
+    const customerNotificationRef = db.collection("users").doc(request.auth!.uid).collection("notifications").doc();
+    tx.create(customerNotificationRef, { title: "Ride booking created", body: "Your Kokan Rides booking has been created.", type: "ride_booking_created", rideId: rideRef.id, isRead: false, createdAt: FieldValue.serverTimestamp() });
     tx.create(auditRef, {
       rideId: rideRef.id,
       actorUid: request.auth!.uid,
@@ -1863,6 +1881,11 @@ export const cancelMyRide = onCall(async (request) => {
       cancellationPolicyVersion: "2026-12-v1",
       updatedAt: FieldValue.serverTimestamp()
     });
+    const otherUid = isCustomer ? (typeof ride.driverUid === "string" ? ride.driverUid : "") : (typeof ride.customerUid === "string" ? ride.customerUid : "");
+    if (otherUid) {
+      const notificationRef = db.collection("users").doc(otherUid).collection("notifications").doc();
+      tx.create(notificationRef, { title: "Ride cancelled", body: "A ride you were connected to has been cancelled.", type: "ride_cancelled", rideId, isRead: false, createdAt: FieldValue.serverTimestamp() });
+    }
     tx.create(auditRef, {
       rideId, actorUid: uid, actorRole,
       action: "ride_cancelled", fromState, toState: "cancelled",
