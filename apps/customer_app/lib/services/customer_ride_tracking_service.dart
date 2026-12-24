@@ -10,6 +10,25 @@ class RideTrackingSnapshot {
   final double? accuracy;
   final int? updatedAt;
   bool get hasLocation => latitude != null && longitude != null;
+
+  /// Compare backend UTC timestamps against the device clock with a small
+  /// tolerance for clock skew.
+  String freshnessLabel({DateTime? now, Duration staleAfter = const Duration(seconds: 60)}) {
+    if (!hasLocation || updatedAt == null) return 'Waiting for driver location';
+    final age = (now ?? DateTime.now()).toUtc().millisecondsSinceEpoch - updatedAt!;
+    if (age < -120000) return 'Location timestamp unavailable';
+    if (age > staleAfter.inMilliseconds) return 'Location may be outdated';
+    return 'Live location recently updated';
+  }
+
+  bool isFresh({DateTime? now, Duration staleAfter = const Duration(seconds: 60)}) {
+    if (!hasLocation || updatedAt == null) return false;
+    final age = (now ?? DateTime.now()).toUtc().millisecondsSinceEpoch - updatedAt!;
+    return age >= -120000 && age <= staleAfter.inMilliseconds;
+  }
+
+  bool get isActiveRide => status == 'in_progress';
+  bool get isTerminal => const {'completed', 'cancelled', 'rejected', 'expired'}.contains(status);
 }
 
 
@@ -75,22 +94,4 @@ class CustomerRideTrackingService {
     );
   }
 
-  /// Returns a user-facing freshness state without assuming a device clock
-  /// is perfectly synchronized. The backend timestamp is compared to UTC now.
-  String freshnessLabel({DateTime? now, Duration staleAfter = const Duration(seconds: 60)}) {
-    if (!hasLocation || updatedAt == null) return 'Waiting for driver location';
-    final age = (now ?? DateTime.now()).toUtc().millisecondsSinceEpoch - updatedAt!;
-    if (age < -120000) return 'Location timestamp unavailable';
-    if (age > staleAfter.inMilliseconds) return 'Location may be outdated';
-    return 'Live location recently updated';
-  }
-
-  bool isFresh({DateTime? now, Duration staleAfter = const Duration(seconds: 60)}) {
-    if (!hasLocation || updatedAt == null) return false;
-    final age = (now ?? DateTime.now()).toUtc().millisecondsSinceEpoch - updatedAt!;
-    return age >= -120000 && age <= staleAfter.inMilliseconds;
-  }
-
-  bool get isActiveRide => status == 'in_progress';
-  bool get isTerminal => const {'completed', 'cancelled', 'rejected', 'expired'}.contains(status);
 }
