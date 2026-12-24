@@ -1020,6 +1020,43 @@ export const listMyDriverEarnings = onCall(async (request) => {
   return { earnings, totals: { recorded: Math.round(total * 100) / 100, paid: Math.round(paid * 100) / 100, pending: Math.round((total - paid) * 100) / 100 } };
 });
 
+export const getMyDriverEarningsStatement = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const uid = request.auth.uid;
+  const snapshot = await db.collection("driverEarnings").where("driverUid", "==", uid)
+    .orderBy("createdAt", "desc").limit(500).get();
+  const now = Date.now();
+  const weekCutoff = now - 7 * 24 * 60 * 60 * 1000;
+  const monthCutoff = now - 30 * 24 * 60 * 60 * 1000;
+  const rows = snapshot.docs.map(doc => {
+    const d = doc.data();
+    return {
+      rideId: String(d.rideId ?? doc.id), createdAt: asMillis(d.createdAt),
+      grossFare: Number(d.grossFare ?? 0), platformFee: Number(d.platformFee ?? 0),
+      driverGrossEarning: Number(d.driverGrossEarning ?? 0),
+      paymentMethod: String(d.paymentMethod ?? "unknown"),
+      paymentStatus: String(d.paymentStatus ?? "pending_confirmation"),
+      payoutStatus: String(d.payoutStatus ?? "not_ready"),
+      payoutReference: d.payoutReference ?? null
+    };
+  });
+  const summarize = (items: typeof rows) => ({
+    rides: items.length,
+    recorded: Math.round(items.reduce((sum, d) => sum + d.driverGrossEarning, 0) * 100) / 100,
+    paid: Math.round(items.filter(d => d.payoutStatus === "paid").reduce((sum, d) => sum + d.driverGrossEarning, 0) * 100) / 100,
+    pending: Math.round(items.filter(d => d.payoutStatus !== "paid").reduce((sum, d) => sum + d.driverGrossEarning, 0) * 100) / 100
+  });
+  return {
+    generatedAt: now,
+    periods: {
+      last7Days: summarize(rows.filter(d => d.createdAt >= weekCutoff)),
+      last30Days: summarize(rows.filter(d => d.createdAt >= monthCutoff)),
+      recordsFetched: rows.length
+    },
+    earnings: rows
+  };
+});
+
 export const listDriverEarningsAdmin = onCall(async (request) => {
   requireAdmin(request);
   const snapshot = await db.collection("driverEarnings").orderBy("createdAt", "desc").limit(200).get();
