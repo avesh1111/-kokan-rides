@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
-import { RefreshCw, Wallet, CheckCircle2 } from 'lucide-react';
+import { RefreshCw, Wallet, CheckCircle2, Download } from 'lucide-react';
 import { functions } from './firebase';
 
+type DriverSummary = { driverUid:string; rides:number; grossFare:number; driverEarning:number; paid:number; pending:number; disputed:number };
 type Earning = { rideId:string; driverUid:string; grossFare:number; commissionPercent:number; platformFee:number; driverGrossEarning:number; paymentMethod:string; paymentStatus:string; payoutStatus:string; payoutReference:string|null; createdAt:number|null };
 export default function EarningsWorkspace() {
   const [rows,setRows]=useState<Earning[]>([]);
+  const [driverSummaries,setDriverSummaries]=useState<DriverSummary[]>([]);
+  const [recordsScanned,setRecordsScanned]=useState(0);
   const [selected,setSelected]=useState('');
   const [payment,setPayment]=useState('pending_confirmation');
   const [payout,setPayout]=useState('not_ready');
@@ -18,11 +21,12 @@ export default function EarningsWorkspace() {
   const load=useCallback(async()=>{
     if(!functions)return;
     setLoading(true);setError('');
-    try { const call=httpsCallable<void,{earnings:Earning[]}>(functions,'listDriverEarningsAdmin'); const result=await call(); setRows(result.data.earnings); setSelected(s=>result.data.earnings.some(r=>r.rideId===s)?s:(result.data.earnings[0]?.rideId??'')); }
+    try { const call=httpsCallable<void,{earnings:Earning[]}>(functions,'listDriverEarningsAdmin'); const result=await call(); setRows(result.data.earnings); setSelected(s=>result.data.earnings.some(r=>r.rideId===s)?s:(result.data.earnings[0]?.rideId??'')); const summaryCall=httpsCallable<void,{drivers:DriverSummary[];recordsScanned:number}>(functions,'getDriverSettlementSummaryAdmin'); const summary=await summaryCall(); setDriverSummaries(summary.data.drivers); setRecordsScanned(summary.data.recordsScanned); }
     catch(e){setError(e instanceof Error?e.message:'Earnings could not be loaded.');}
     finally{setLoading(false);}
   },[]);
   useEffect(()=>{void load();},[load]);
+  const exportSummary=()=>{const header='Driver UID,Rides,Gross fares,Driver earnings,Paid,Pending,Disputed rides';const body=driverSummaries.map(d=>[d.driverUid,d.rides,d.grossFare.toFixed(2),d.driverEarning.toFixed(2),d.paid.toFixed(2),d.pending.toFixed(2),d.disputed].join(','));const blob=new Blob([[header,...body].join('\\n')],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='kokan-rides-driver-settlement-summary.csv';a.click();URL.revokeObjectURL(url);};
   const current=rows.find(r=>r.rideId===selected);
   useEffect(()=>{if(!current)return;setPayment(current.paymentStatus);setPayout(current.payoutStatus);setReference(current.payoutReference??'');setNote('');},[selected,rows]);
   const save=async()=>{
@@ -37,6 +41,7 @@ export default function EarningsWorkspace() {
   return <section className="approval-workspace">
     <div className="approval-heading"><div><p className="eyebrow">FINANCE OPERATIONS</p><h2>Driver earnings & payouts</h2><p>Reconcile customer collections and driver settlements.</p></div><button className="text-button" onClick={()=>void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button></div>
     <div className="approval-stats"><article><small>Recorded gross fares · latest 200</small><strong>₹{gross.toFixed(2)}</strong></article><article><small>Driver earnings recorded</small><strong>₹{driver.toFixed(2)}</strong></article><article><small>Marked paid</small><strong>₹{paid.toFixed(2)}</strong></article></div>
+    <div className="panel" style={{marginBottom:16,padding:16}}><div className="panel-head"><div><h3>Driver-wise settlement summary</h3><p>Aggregated from latest {recordsScanned} ledger records (maximum 1,000).</p></div><button className="text-button" onClick={exportSummary} disabled={!driverSummaries.length}><Download size={15}/> Export CSV</button></div><div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}><thead><tr><th align="left">Driver UID</th><th>Rides</th><th>Driver earning</th><th>Paid</th><th>Pending</th><th>Disputed</th></tr></thead><tbody>{driverSummaries.map(d=><tr key={d.driverUid}><td style={{padding:'9px 6px'}}>{d.driverUid}</td><td align="center">{d.rides}</td><td align="right">₹{d.driverEarning.toFixed(2)}</td><td align="right">₹{d.paid.toFixed(2)}</td><td align="right">₹{d.pending.toFixed(2)}</td><td align="center">{d.disputed}</td></tr>)}</tbody></table>{!driverSummaries.length&&<p className="empty">No settlement records found.</p>}</div><p className="review-warning">Summary is limited to the latest 1,000 earning records, not a full-period accounting ledger.</p></div>
     {error&&<p className="error-message">{error}</p>}{notice&&<p className="success-message">{notice}</p>}
     <div className="approval-layout"><div className="panel application-list"><div className="panel-head"><div><h3>Completed ride earnings</h3><p>Newest first</p></div><Wallet size={17}/></div><div className="application-items">
       {rows.map(r=><button key={r.rideId} className={selected===r.rideId?'application-item active':'application-item'} onClick={()=>setSelected(r.rideId)}><span className="applicant-avatar"><Wallet size={17}/></span><span className="applicant-copy"><b>₹{r.driverGrossEarning.toFixed(2)} driver share</b><small>Ride {r.rideId}</small><small>{r.paymentStatus} · {r.payoutStatus}</small></span><span className="item-chevron">›</span></button>)}
