@@ -43,3 +43,14 @@
 - Customer profile bootstrap preserves an existing accountStatus rather than resetting it to active, preventing a suspended account from being silently reactivated at sign-in.
 - This workspace currently displays the verified phone number/UID rather than a full name or email because the customer profile flow does not yet collect those fields.
 - Customer list and ride history are bounded (200 accounts / 50 rides). Search is over the currently loaded customer records only.
+
+
+## Live admin dashboard
+- The Dashboard workspace reads operational metrics from the protected `getAdminLiveDashboard` callable instead of rendering hard-coded sample figures.
+- It reports today's ride records, currently online driver presence records, total customer accounts, active ride records, completed rides today and platform fees recorded in today's driver earnings ledger.
+- The latest ten rides for today are displayed with pickup/drop labels, category, quoted fare and status.
+- The workspace refreshes on entry and every 30 seconds, with a manual refresh control.
+- Queries are capped at 5,000 records for bounded operational reads; totals based on those bounded snapshots may be incomplete at larger scale. Customer total uses Firestore count aggregation.
+- Platform fees are ledger-recorded amounts, not proof of bank settlement or collected revenue.
+- Live map pins, continuous driver movement and realtime streaming are not part of this dashboard update.
+- The callable and workspace are committed but have not been deployed or runtime-tested against Firebase.
