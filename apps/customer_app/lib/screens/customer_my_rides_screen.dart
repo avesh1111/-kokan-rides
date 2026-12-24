@@ -48,6 +48,27 @@ class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> {
   }
 
   void _message(String value) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+  Future<void> _cancelRide(CustomerRideRecord ride) async {
+    final reasonController = TextEditingController();
+    final reason = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Cancel this ride?'),
+      content: TextField(controller: reasonController, maxLength: 500, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Cancellation reason', hintText: 'Tell us why you are cancelling')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Keep ride')),
+        FilledButton(onPressed: () => Navigator.pop(dialogContext, reasonController.text.trim()), child: const Text('Confirm cancellation')),
+      ],
+    ));
+    reasonController.dispose();
+    if (reason == null) return;
+    if (reason.length < 3) { _message('Please enter a short cancellation reason.'); return; }
+    try {
+      final result = await CustomerRideLifecycleService().cancelRide(ride.id, reason);
+      final fee = (result['cancellationFeeAmount'] as num?)?.toDouble() ?? 0;
+      _message(fee > 0 ? 'Ride cancelled. A cancellation fee of ₹${fee.toStringAsFixed(0)} is pending review; no payment was charged.' : 'Ride cancelled.');
+      _refresh();
+    } catch (error) { _message('Could not cancel ride: $error'); }
+  }
+
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -64,7 +85,7 @@ class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> {
             ride: ride,
             codeBusy: _codeBusy && _selectedRideId == ride.id,
             onStartCode: ride.status == 'driver_accepted' ? () => _showStartCode(ride) : null,
-            onTrack: ride.driverAssigned && !['completed', 'cancelled'].contains(ride.status) ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => CustomerActiveRideTrackingScreen(ride: ride))) : null,
+            onCancel: ['scheduled', 'searching', 'driver_assigned', 'driver_accepted'].contains(ride.status) ? () => _cancelRide(ride) : null,\n            onTrack: ride.driverAssigned && !['completed', 'cancelled'].contains(ride.status) ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => CustomerActiveRideTrackingScreen(ride: ride))) : null,
           ),
         ]);
       },
@@ -73,9 +94,9 @@ class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> {
 }
 
 class _RideCard extends StatelessWidget {
-  const _RideCard({required this.ride, this.onStartCode, this.onTrack, this.codeBusy = false});
+  const _RideCard({required this.ride, this.onStartCode, this.onTrack, this.onCancel, this.codeBusy = false});
   final CustomerRideRecord ride;
-  final VoidCallback? onStartCode, onTrack;
+  final VoidCallback? onStartCode, onTrack, onCancel;
   final bool codeBusy;
 
   @override
@@ -94,7 +115,7 @@ class _RideCard extends StatelessWidget {
         if (ride.scheduledAt != null) Text('Pickup time: ${ride.scheduledAt!.toLocal()}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
         if (fare != null) Text('Fare: ₹${fare.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w800, color: _green)),
         Text('Payment: ${ride.paymentStatus} ${ride.paymentMethod == null ? '' : '· ${ride.paymentMethod!.toUpperCase()}'}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
-        if (ride.status == 'completed') _RideReviewForm(rideId: ride.id),
+        if (onCancel != null) SizedBox(width: double.infinity, child: TextButton.icon(onPressed: onCancel, icon: const Icon(Icons.cancel_outlined, color: Colors.red), label: const Text('Cancel ride', style: TextStyle(color: Colors.red)))),\n        if (ride.status == 'completed') _RideReviewForm(rideId: ride.id),
         _RideSupportForm(rideId: ride.id),
         if (active) ...[
           const SizedBox(height: 10),
