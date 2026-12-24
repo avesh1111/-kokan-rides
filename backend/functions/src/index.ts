@@ -1020,6 +1020,30 @@ export const listMyDriverEarnings = onCall(async (request) => {
   return { earnings, totals: { recorded: Math.round(total * 100) / 100, paid: Math.round(paid * 100) / 100, pending: Math.round((total - paid) * 100) / 100 } };
 });
 
+export const listMyNotifications = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const snapshot = await db.collection("users").doc(request.auth.uid).collection("notifications")
+    .orderBy("createdAt", "desc").limit(100).get();
+  return { notifications: snapshot.docs.map(doc => {
+    const d = doc.data();
+    return { id: doc.id, title: String(d.title ?? "Kokan Rides update"), body: String(d.body ?? ""),
+      type: String(d.type ?? "general"), rideId: d.rideId ?? null, isRead: d.isRead === true,
+      createdAt: asMillis(d.createdAt) };
+  }) };
+});
+
+export const markMyNotificationRead = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const notificationId = requiredString(request.data?.notificationId, "notificationId");
+  const ref = db.collection("users").doc(request.auth.uid).collection("notifications").doc(notificationId);
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "Notification not found.");
+    tx.update(ref, { isRead: true, readAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true, notificationId };
+});
+
 export const listMyDriverPayoutHistory = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const snapshot = await db.collection("driverEarnings").where("driverUid", "==", request.auth.uid)
@@ -1125,6 +1149,7 @@ export const updateDriverEarningAdmin = onCall(async (request) => {
   const earningRef = db.collection("driverEarnings").doc(rideId);
   const rideRef = db.collection("rides").doc(rideId);
   const auditRef = db.collection("adminAuditLogs").doc();
+
   const referenceKey = payoutReference ? encodeURIComponent(payoutReference.toLowerCase()) : "";
   const referenceRef = referenceKey ? db.collection("payoutReferenceClaims").doc(referenceKey) : null;
   let notifyDriverUid = "";
@@ -1150,6 +1175,10 @@ export const updateDriverEarningAdmin = onCall(async (request) => {
     });
     tx.update(rideRef, { paymentStatus: paymentStatus === "confirmed" ? "paid" : paymentStatus, updatedAt: FieldValue.serverTimestamp() });
     tx.create(auditRef, { actorUid: adminUid, action: "driver_earning_updated", rideId, driverUid: earning.driverUid, paymentStatus, payoutStatus, payoutReference: payoutReference || null, note, createdAt: FieldValue.serverTimestamp() });
+    if (payoutStatus === "paid" && notifyDriverUid) {
+      const driverNotificationRef = db.collection("users").doc(notifyDriverUid).collection("notifications").doc();
+      tx.create(driverNotificationRef, { title: "Payout completed", body: "Your driver payout has been marked paid. Reference: " + payoutReference, type: "driver_payout_paid", rideId, isRead: false, createdAt: FieldValue.serverTimestamp() });
+    }
   });
   if (payoutStatus === "paid" && notifyDriverUid) {
     await sendUserPush(notifyDriverUid, "Kokan Rides payout completed", "Your driver payout has been marked paid. Check payout history for the reference.", { type: "driver_payout_paid", rideId });
