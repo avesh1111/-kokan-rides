@@ -6,7 +6,6 @@ class CustomerAuthService {
   CustomerAuthService({FirebaseAuth? auth}) : _auth = auth ?? FirebaseAuth.instance;
 
   final FirebaseAuth _auth;
-  ConfirmationResult? _webConfirmation;
 
   Future<void> sendOtp({
     required String phoneNumber,
@@ -23,7 +22,13 @@ class CustomerAuthService {
         phoneNumber: phoneNumber,
         timeout: const Duration(seconds: 60),
         verificationCompleted: (credential) async {
-          await _auth.signInWithCredential(credential);
+          try {
+            await _auth.signInWithCredential(credential);
+          } on FirebaseAuthException catch (error) {
+            onError(error.message ?? 'Automatic phone verification failed. Please enter the SMS code.');
+          } catch (_) {
+            onError('Automatic phone verification failed. Please enter the SMS code.');
+          }
         },
         verificationFailed: (error) => onError(error.message ?? 'Phone verification failed.'),
         codeSent: (verificationId, _) => onCodeSent(verificationId),
