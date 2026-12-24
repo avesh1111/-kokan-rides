@@ -135,7 +135,7 @@ export const submitDriverApplication = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "Select a supported electric passenger vehicle type.");
   }
   const documents = request.data?.documents;
-  const documentKeys = ["aadhaar", "drivingLicense", "vehicleRc", "vehiclePhoto"] as const;
+  const documentKeys = ["aadhaar", "drivingLicense", "vehicleRc", "vehiclePhoto", "profilePhoto"] as const;
   if (!documents || typeof documents !== "object" || Array.isArray(documents)) {
     throw new HttpsError("invalid-argument", "Document paths are required.");
   }
