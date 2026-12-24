@@ -12,11 +12,12 @@ export default function AdminAuthGate({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState('');
 
   useEffect(() => {
-    if (!auth) {
+    const firebaseAuth = auth;
+    if (!firebaseAuth) {
       setState('signed-out');
       return;
     }
-    return onAuthStateChanged(auth, async (user: User | null) => {
+    return onAuthStateChanged(firebaseAuth, async (user: User | null) => {
       if (!user) {
         setState('signed-out');
         return;
@@ -28,7 +29,7 @@ export default function AdminAuthGate({ children }: { children: ReactNode }) {
           setState('allowed');
           setMessage('');
         } else {
-          await signOut(auth);
+          await signOut(firebaseAuth);
           setState('denied');
           setMessage('This account does not have Kokan Rides administrator access.');
         }
@@ -42,11 +43,12 @@ export default function AdminAuthGate({ children }: { children: ReactNode }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!auth || busy) return;
+    const firebaseAuth = auth;
+    if (!firebaseAuth || busy) return;
     setBusy(true);
     setMessage('');
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
       setPassword('');
     } catch {
       setMessage('Sign-in failed. Check your email and password, then try again.');
