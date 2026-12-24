@@ -1063,6 +1063,36 @@ export const listDriverEarningsAdmin = onCall(async (request) => {
   return { earnings: snapshot.docs.map(doc => { const d = doc.data(); return { rideId: d.rideId, driverUid: d.driverUid, grossFare: d.grossFare, commissionPercent: d.commissionPercent, platformFee: d.platformFee, driverGrossEarning: d.driverGrossEarning, paymentMethod: d.paymentMethod, paymentStatus: d.paymentStatus, payoutStatus: d.payoutStatus, payoutReference: d.payoutReference ?? null, createdAt: d.createdAt?.toMillis?.() ?? null }; }) };
 });
 
+export const getDriverSettlementSummaryAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("driverEarnings").orderBy("createdAt", "desc").limit(1000).get();
+  const byDriver = new Map<string, { driverUid: string; rides: number; grossFare: number; driverEarning: number; paid: number; pending: number; disputed: number }>();
+  for (const doc of snapshot.docs) {
+    const d = doc.data();
+    const uid = String(d.driverUid ?? "");
+    if (!uid) continue;
+    const row = byDriver.get(uid) ?? { driverUid: uid, rides: 0, grossFare: 0, driverEarning: 0, paid: 0, pending: 0, disputed: 0 };
+    const earning = Number(d.driverGrossEarning ?? 0);
+    row.rides += 1;
+    row.grossFare += Number(d.grossFare ?? 0);
+    row.driverEarning += earning;
+    if (d.payoutStatus === "paid") row.paid += earning;
+    else row.pending += earning;
+    if (d.paymentStatus === "disputed") row.disputed += 1;
+    byDriver.set(uid, row);
+  }
+  return {
+    recordsScanned: snapshot.size,
+    drivers: [...byDriver.values()].map(d => ({
+      ...d,
+      grossFare: Math.round(d.grossFare * 100) / 100,
+      driverEarning: Math.round(d.driverEarning * 100) / 100,
+      paid: Math.round(d.paid * 100) / 100,
+      pending: Math.round(d.pending * 100) / 100
+    })).sort((a, b) => b.pending - a.pending)
+  };
+});
+
 export const updateDriverEarningAdmin = onCall(async (request) => {
   const adminUid = requireAdmin(request);
   const rideId = requiredString(request.data?.rideId, "rideId");
