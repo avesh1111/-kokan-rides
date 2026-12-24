@@ -19,7 +19,7 @@
 - A scheduled function checks every 15 minutes and auto-closes open sessions older than 12 hours. It also marks the driver offline when that session is still the active presence session. The closed duration is capped at the 12-hour threshold, not the later cleanup execution time.
 - No background GPS monitoring is introduced by this feature.
 - Session records are created/closed by the trusted callable; direct client writes should remain blocked by Firestore rules.
-- Admins can correct an open session duration (0–24 hours) with a mandatory reason. The change is written to an admin audit log. The current admin correction control is shown only for open sessions.
+- Admins can correct an open or closed session duration (0–24 hours) with a mandatory reason. The session history shows the latest 300 sessions, and the correction audit view shows the latest 100 attendance corrections with actor, driver, session, duration and reason.
 - Metrics are bounded by the latest records fetched (200 sessions per driver, 1,000 sessions and 1,000 earnings in the admin report), not an unlimited lifetime aggregate.
 
 ## Operational follow-up
