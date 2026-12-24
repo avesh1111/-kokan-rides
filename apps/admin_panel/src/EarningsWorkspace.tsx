@@ -4,7 +4,7 @@ import { RefreshCw, Wallet, CheckCircle2, Download } from 'lucide-react';
 import { functions } from './firebase';
 
 type DriverSummary = { driverUid:string; rides:number; grossFare:number; driverEarning:number; paid:number; pending:number; disputed:number };
-type Earning = { rideId:string; driverUid:string; grossFare:number; commissionPercent:number; platformFee:number; driverGrossEarning:number; paymentMethod:string; paymentStatus:string; payoutStatus:string; payoutReference:string|null; createdAt:number|null };
+type Earning = { rideId:string; driverUid:string; grossFare:number; commissionPercent:number; platformFee:number; driverGrossEarning:number; paymentMethod:string; paymentStatus:string; payoutStatus:string; payoutReference:string|null; payoutPreparedBy?:string|null; payoutApprovedBy?:string|null; createdAt:number|null };
 export default function EarningsWorkspace() {
   const [rows,setRows]=useState<Earning[]>([]);
   const [driverSummaries,setDriverSummaries]=useState<DriverSummary[]>([]);
@@ -53,7 +53,8 @@ export default function EarningsWorkspace() {
       <label className="review-note">Driver payout status<select value={payout} onChange={e=>setPayout(e.target.value)}><option value="not_ready">Not ready</option><option value="ready">Ready for payout</option><option value="on_hold">On hold</option><option value="paid">Paid</option></select></label>
       <label className="review-note">Bank / UPI transaction reference<input value={reference} onChange={e=>setReference(e.target.value)} placeholder="Required when marking paid"/></label>
       <label className="review-note">Reconciliation note<textarea value={note} onChange={e=>setNote(e.target.value)} maxLength={1000} placeholder="Record collection and settlement verification."/></label>
-      <div className="review-warning"><CheckCircle2 size={16}/><span>This panel records admin verification only. It does not collect customer money or initiate UPI/bank transfers.</span></div>
+      <div className="review-warning"><CheckCircle2 size={16}/><span>Maker-checker: one admin marks payout Ready; a different admin must record it as Paid with a unique transaction reference. This panel does not transfer money.</span></div>
+      <div className="detail-grid"><div><small>Prepared by admin</small><b>{current.payoutPreparedBy??'Not prepared'}</b></div><div><small>Approved / recorded by</small><b>{current.payoutApprovedBy??'Not paid'}</b></div></div>
       <div className="review-actions"><button className="approve-action" disabled={saving} onClick={()=>void save()}>{saving?'Saving…':'Save settlement record'}</button></div>
     </div>:<div className="panel empty-detail">Select an earning record.</div>}</div>
   </section>;
