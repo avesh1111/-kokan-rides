@@ -1114,6 +1114,7 @@ export const updateDriverEarningAdmin = onCall(async (request) => {
     const earningSnap = await tx.get(earningRef);
     if (!earningSnap.exists) throw new HttpsError("not-found", "Earning record not found.");
     const earning = earningSnap.data()!;
+    if (earning.payoutStatus === "paid") throw new HttpsError("failed-precondition", "A paid payout is locked and cannot be paid again or reset.");
     if (payoutStatus === "paid") {
       if (earning.payoutStatus !== "ready") throw new HttpsError("failed-precondition", "Payout must first be prepared as ready by an admin.");
       if (!earning.payoutPreparedBy || earning.payoutPreparedBy === adminUid) throw new HttpsError("permission-denied", "A different admin must approve and record the payout.");
