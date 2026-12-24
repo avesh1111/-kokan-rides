@@ -16,6 +16,7 @@ class DriverRideLocationService {
   final Map<String, StreamSubscription<Position>> _subscriptions = {};
   final Map<String, DateTime> _lastSentAt = {};
   final Set<String> _publishing = {};
+  final Set<String> _starting = {};
 
   Future<void> _ensureForegroundPermission() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
@@ -49,18 +50,19 @@ class DriverRideLocationService {
     if (rideId.trim().isEmpty) {
       throw ArgumentError.value(rideId, 'rideId', 'Ride ID is required.');
     }
-    if (_subscriptions.containsKey(rideId)) return;
+    if (_subscriptions.containsKey(rideId) || !_starting.add(rideId)) return;
 
-    await _ensureForegroundPermission();
+    try {
+      await _ensureForegroundPermission();
 
-    // Confirm the ride is still active on the server before opening a stream.
-    // A completed/cancelled/unassigned ride is rejected by the callable.
-    await publishCurrentPosition(rideId);
+      // Confirm the ride is still active on the server before opening a stream.
+      // A completed/cancelled/unassigned ride is rejected by the callable.
+      await publishCurrentPosition(rideId);
 
-    // Permission or ride state may have changed while the first fix was read.
-    if (_subscriptions.containsKey(rideId)) return;
+      // Permission or ride state may have changed while the first fix was read.
+      if (_subscriptions.containsKey(rideId)) return;
 
-    final subscription = Geolocator.getPositionStream(
+      final subscription = Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 15,
@@ -85,7 +87,10 @@ class DriverRideLocationService {
       },
       cancelOnError: true,
     );
-    _subscriptions[rideId] = subscription;
+      _subscriptions[rideId] = subscription;
+    } finally {
+      _starting.remove(rideId);
+    }
   }
 
   Future<void> _publish(String rideId, Position position) async {
@@ -116,6 +121,7 @@ class DriverRideLocationService {
     _subscriptions.clear();
     _lastSentAt.clear();
     _publishing.clear();
+    _starting.clear();
     for (final subscription in subscriptions) {
       await subscription.cancel();
     }
