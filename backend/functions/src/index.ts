@@ -1407,8 +1407,8 @@ export const updateMyActiveRideLocation = onCall(async (request) => {
     if (!snap.exists) throw new HttpsError("not-found", "Ride was not found.");
     const ride = snap.data()!;
     if (ride.driverUid !== driverUid || ride.bookingType !== "scheduled" ||
-        !["driver_accepted", "in_progress"].includes(String(ride.status))) {
-      throw new HttpsError("permission-denied", "Only the assigned driver can share location for an accepted active ride.");
+        ride.status !== "in_progress") {
+      throw new HttpsError("permission-denied", "Location sharing is allowed only for your assigned ride while it is in progress.");
     }
     tx.update(rideRef, {
       driverLocation: { latitude, longitude, accuracy: accuracy ?? null, updatedAt: FieldValue.serverTimestamp() },
