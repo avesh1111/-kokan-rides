@@ -9,6 +9,7 @@ import 'services/driver_availability_service.dart';
 import 'screens/driver_scheduled_rides_panel.dart';
 import 'screens/driver_earnings_panel.dart';
 import 'screens/driver_payout_profile_panel.dart';
+import 'screens/driver_attendance_performance_panel.dart';
 import 'services/driver_push_service.dart';
 import 'dart:async';
 
@@ -285,6 +286,7 @@ class _DriverHomeState extends State<DriverHome> {
       ])),
       const SizedBox(height: 18),
       const DriverScheduledRidesPanel(),
+      const DriverAttendancePerformancePanel(),
       const DriverEarningsPanel(),
       const DriverPayoutProfilePanel(),
     ])),
