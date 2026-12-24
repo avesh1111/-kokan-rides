@@ -11,6 +11,7 @@ import 'screens/driver_earnings_panel.dart';
 import 'screens/driver_payout_profile_panel.dart';
 import 'screens/driver_attendance_performance_panel.dart';
 import 'screens/driver_earnings_statement_panel.dart';
+import 'screens/driver_payout_history_panel.dart';
 import 'services/driver_push_service.dart';
 import 'dart:async';
 
@@ -291,6 +292,7 @@ class _DriverHomeState extends State<DriverHome> {
       const DriverEarningsPanel(),
       const DriverEarningsStatementPanel(),
       const DriverPayoutProfilePanel(),
+      const DriverPayoutHistoryPanel(),
     ])),
     bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [
       NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
