@@ -11,6 +11,7 @@ import 'services/push_notification_service.dart';
 import 'dart:async';
 import 'screens/location_picker_screen.dart';
 import 'screens/customer_my_rides_screen.dart';
+import 'screens/customer_notification_centre.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -290,7 +291,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.white, titleSpacing: 16, title: Row(children: [
       Container(width: 38,height: 38,decoration: BoxDecoration(color: ink,borderRadius: BorderRadius.circular(11)),child: const Center(child: Text('KR',style: TextStyle(color: Colors.white,fontWeight: FontWeight.w900)))),
       const SizedBox(width: 10), const Column(crossAxisAlignment: CrossAxisAlignment.start,children: [Text('Kokan Rides',style: TextStyle(fontWeight: FontWeight.w800,fontSize: 17)),Text('Your Ride, Your Kokan',style: TextStyle(fontSize: 10,color: Colors.grey))])
-    ]), actions: [TextButton(onPressed: () {}, child: const Text('EN',style: TextStyle(color: emerald,fontWeight: FontWeight.bold))), IconButton(onPressed: () async { await FirebaseAuth.instance.signOut(); }, icon: const Icon(Icons.logout), tooltip: 'Sign out'), const SizedBox(width: 4)]),
+    ]), actions: [IconButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CustomerNotificationCentre())), icon: const Icon(Icons.notifications_none), tooltip: 'Notifications'), TextButton(onPressed: () {}, child: const Text('EN',style: TextStyle(color: emerald,fontWeight: FontWeight.bold))), IconButton(onPressed: () async { await FirebaseAuth.instance.signOut(); }, icon: const Icon(Icons.logout), tooltip: 'Sign out'), const SizedBox(width: 4)]),
     body: tab == 1 ? const CustomerMyRidesScreen() : SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16,16,16,24),children: [
       Container(height: 168,padding: const EdgeInsets.all(18),decoration: BoxDecoration(color: ink,borderRadius: BorderRadius.circular(20),gradient: const LinearGradient(colors: [Color(0xFF12251D),Color(0xFF075D3B)],begin: Alignment.topLeft,end: Alignment.bottomRight)),child: Stack(children: [
         const Positioned(right: -5,top: 12,child: Icon(Icons.location_on,size: 100,color: Color(0x3325D58A))),
