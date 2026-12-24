@@ -21,9 +21,32 @@ class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> {
   RideStartCode? _startCode;
   bool _codeBusy = false;
 
+  Timer? _statusTimer;
+
   @override
-  void initState() { super.initState(); _rides = _history.loadMyRides(); }
-  void _refresh() => setState(() { _rides = _history.loadMyRides(); _startCode = null; });
+  void initState() {
+    super.initState();
+    _rides = _history.loadMyRides();
+    // Poll the server-authoritative ride list while this page is visible.
+    // This is periodic refresh, not a Firestore real-time stream.
+    _statusTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) _refresh(keepStartCode: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _statusTimer?.cancel();
+    super.dispose();
+  }
+
+  void _refresh({bool keepStartCode = false}) {
+    if (!mounted) return;
+    setState(() {
+      _rides = _history.loadMyRides();
+      if (!keepStartCode) _startCode = null;
+    });
+  }
 
   Future<void> _showStartCode(CustomerRideRecord ride) async {
     setState(() => _codeBusy = true);
