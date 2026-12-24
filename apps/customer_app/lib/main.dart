@@ -10,6 +10,7 @@ import 'services/ride_booking_service.dart';
 import 'services/push_notification_service.dart';
 import 'dart:async';
 import 'screens/location_picker_screen.dart';
+import 'screens/customer_my_rides_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -257,9 +258,12 @@ class _CustomerHomeState extends State<CustomerHome> {
                     bookingType: _scheduledBooking ? 'scheduled' : 'now',
                     scheduledAt: _scheduledBooking ? _scheduledAt : null,
                   );
-                  if (mounted) _message(_scheduledBooking
-                    ? 'Ride scheduled. Reference: ${booking.rideId}'
-                    : 'Ride request created. Reference: ${booking.rideId}');
+                  if (mounted) {
+                    setState(() => tab = 1);
+                    _message(_scheduledBooking
+                      ? 'Ride scheduled. Reference: ${booking.rideId}'
+                      : 'Ride request created. Reference: ${booking.rideId}');
+                  }
                 } catch (error) {
                   if (mounted) _message('Booking could not be created: ${error.toString()}');
                 }
@@ -287,7 +291,7 @@ class _CustomerHomeState extends State<CustomerHome> {
       Container(width: 38,height: 38,decoration: BoxDecoration(color: ink,borderRadius: BorderRadius.circular(11)),child: const Center(child: Text('KR',style: TextStyle(color: Colors.white,fontWeight: FontWeight.w900)))),
       const SizedBox(width: 10), const Column(crossAxisAlignment: CrossAxisAlignment.start,children: [Text('Kokan Rides',style: TextStyle(fontWeight: FontWeight.w800,fontSize: 17)),Text('Your Ride, Your Kokan',style: TextStyle(fontSize: 10,color: Colors.grey))])
     ]), actions: [TextButton(onPressed: () {}, child: const Text('EN',style: TextStyle(color: emerald,fontWeight: FontWeight.bold))), IconButton(onPressed: () async { await FirebaseAuth.instance.signOut(); }, icon: const Icon(Icons.logout), tooltip: 'Sign out'), const SizedBox(width: 4)]),
-    body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16,16,16,24),children: [
+    body: tab == 1 ? const CustomerMyRidesScreen() : SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16,16,16,24),children: [
       Container(height: 168,padding: const EdgeInsets.all(18),decoration: BoxDecoration(color: ink,borderRadius: BorderRadius.circular(20),gradient: const LinearGradient(colors: [Color(0xFF12251D),Color(0xFF075D3B)],begin: Alignment.topLeft,end: Alignment.bottomRight)),child: Stack(children: [
         const Positioned(right: -5,top: 12,child: Icon(Icons.location_on,size: 100,color: Color(0x3325D58A))),
         Column(crossAxisAlignment: CrossAxisAlignment.start,mainAxisAlignment: MainAxisAlignment.center,children: [const Text('YOUR KONKAN, YOUR RIDE',style: TextStyle(color: Color(0xFF8DE6B8),fontSize: 10,fontWeight: FontWeight.bold,letterSpacing: 1.2)),const SizedBox(height: 9),const Text('Where are you\ngoing today?',style: TextStyle(color: Colors.white,fontSize: 23,fontWeight: FontWeight.w800,height: 1.1)),const SizedBox(height: 12),Container(padding: const EdgeInsets.symmetric(horizontal: 11,vertical: 7),decoration: BoxDecoration(color: emerald,borderRadius: BorderRadius.circular(20)),child: const Text('Safe • Affordable • On-Time',style: TextStyle(color: Colors.white,fontSize: 10,fontWeight: FontWeight.w600)))])
