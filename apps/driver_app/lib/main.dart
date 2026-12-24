@@ -216,6 +216,7 @@ class _DriverHomeState extends State<DriverHome> {
         if (!mounted) return;
         final title = message.notification?.title ?? 'Kokan Rides update';
         final body = message.notification?.body ?? 'A ride assignment has changed.';
+        if (message.data['rideId'] != null) setState(() => tab = 1);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$title: $body')));
       });
     } catch (_) {
@@ -271,45 +272,52 @@ class _DriverHomeState extends State<DriverHome> {
       ]),
       actions: [IconButton(onPressed: _signOut, icon: const Icon(Icons.logout)), const SizedBox(width: 6)],
     ),
-    body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
-      Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(color: dark, borderRadius: BorderRadius.circular(18)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('DRIVER PARTNER', style: TextStyle(color: Color(0xFF8DE6B8), fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
-          const SizedBox(height: 6),
-          const Text('Ready to ride?', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 15),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-            decoration: BoxDecoration(color: online ? green : const Color(0xFF34443B), borderRadius: BorderRadius.circular(12)),
-            child: Row(children: [
-              Icon(online ? Icons.wifi : Icons.wifi_off, color: Colors.white),
-              const SizedBox(width: 10),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(online ? 'You are Online' : 'You are Offline', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-                Text(online ? 'Availability confirmed by server' : 'Go online when you are ready', style: const TextStyle(color: Color(0xFFD1E5D8), fontSize: 10)),
-              ])),
-              if (busy) const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              else Switch(value: online, onChanged: _setOnline, activeColor: Colors.white, activeTrackColor: const Color(0xFF5CD99B)),
-            ]),
-          ),
-        ]),
-      ),
-      const SizedBox(height: 18),
-      Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: const Color(0xFFEAF7EF), borderRadius: BorderRadius.circular(12)), child: const Row(children: [
-        Icon(Icons.verified_user_outlined, color: green),
-        SizedBox(width: 9),
-        Expanded(child: Text('Your account is approved and active. Server checks are applied whenever you change availability.', style: TextStyle(fontSize: 11, color: Color(0xFF246344), fontWeight: FontWeight.w600))),
-      ])),
-      const SizedBox(height: 18),
-      const DriverScheduledRidesPanel(),
-      const DriverAttendancePerformancePanel(),
-      const DriverEarningsPanel(),
-      const DriverEarningsStatementPanel(),
-      const DriverPayoutProfilePanel(),
-      const DriverPayoutHistoryPanel(),
-      const DriverNotificationCentre(),
+    body: SafeArea(child: IndexedStack(index: tab, children: [
+      ListView(padding: const EdgeInsets.all(16), children: [
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(color: dark, borderRadius: BorderRadius.circular(18)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('DRIVER PARTNER', style: TextStyle(color: Color(0xFF8DE6B8), fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
+            const SizedBox(height: 6),
+            const Text('Ready to ride?', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 15),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              decoration: BoxDecoration(color: online ? green : const Color(0xFF34443B), borderRadius: BorderRadius.circular(12)),
+              child: Row(children: [
+                Icon(online ? Icons.wifi : Icons.wifi_off, color: Colors.white),
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(online ? 'You are Online' : 'You are Offline', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                  Text(online ? 'Availability confirmed by server' : 'Go online when you are ready', style: const TextStyle(color: Color(0xFFD1E5D8), fontSize: 10)),
+                ])),
+                if (busy) const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                else Switch(value: online, onChanged: _setOnline, activeColor: Colors.white, activeTrackColor: const Color(0xFF5CD99B)),
+              ]),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 18),
+        Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: const Color(0xFFEAF7EF), borderRadius: BorderRadius.circular(12)), child: const Row(children: [
+          Icon(Icons.verified_user_outlined, color: green),
+          SizedBox(width: 9),
+          Expanded(child: Text('Your account is approved and active. Server checks are applied whenever you change availability.', style: TextStyle(fontSize: 11, color: Color(0xFF246344), fontWeight: FontWeight.w600))),
+        ])),
+        const SizedBox(height: 18),
+        const DriverAttendancePerformancePanel(),
+      ]),
+      const ListView(padding: EdgeInsets.all(16), children: [DriverScheduledRidesPanel()]),
+      const ListView(padding: EdgeInsets.all(16), children: [
+        DriverEarningsPanel(),
+        DriverEarningsStatementPanel(),
+        DriverPayoutHistoryPanel(),
+      ]),
+      const ListView(padding: EdgeInsets.all(16), children: [
+        DriverPayoutProfilePanel(),
+        DriverNotificationCentre(),
+      ]),
+    ])),
     ])),
     bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [
       NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
