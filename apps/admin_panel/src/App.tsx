@@ -9,6 +9,7 @@ import EarningsWorkspace from './EarningsWorkspace';
 import PayoutProfilesWorkspace from './PayoutProfilesWorkspace';
 import DriverPerformanceWorkspace from './DriverPerformanceWorkspace';
 import NotificationWorkspace from './NotificationWorkspace';
+import CustomerManagementWorkspace from './CustomerManagementWorkspace';
 import {
   Activity, Bike, CarFront, CheckCircle2, ChevronDown, CircleHelp,
   ClipboardList, CreditCard, FileCheck2, Gift, Globe2, LayoutDashboard,
@@ -51,7 +52,7 @@ function App() {
     {menuOpen && <button aria-label="Close navigation" className="scrim" onClick={() => setMenuOpen(false)}/>} 
     <main className="main">
       <header className="topbar"><div className="top-left"><button className="icon-button mobile-menu" onClick={() => setMenuOpen(true)}><Menu/></button><div><span className="eyebrow">KONKAN REGION</span><h1>{active}</h1></div></div><div className="top-actions"><label className="search"><Search size={16}/><input placeholder="Search rides, drivers..." value={query} onChange={e => setQuery(e.target.value)}/></label><select aria-label="Language" value={language} onChange={e => setLanguage(e.target.value)}><option>EN</option><option>हिंदी</option><option>मराठी</option></select><button className="icon-button" onClick={() => setDark(!dark)} aria-label="Toggle theme"><Moon size={18}/></button><button className="icon-button notification" aria-label="Notifications"><Bell size={18}/><i/></button><div className="admin-user"><div className="avatar">A</div><div><b>Admin</b><small>Super Admin</small></div><ChevronDown size={15}/></div></div></header>
-      {active === 'Notifications' ? <NotificationWorkspace /> : active === 'Payout Profiles' ? <PayoutProfilesWorkspace /> : active === 'Driver Earnings' ? <EarningsWorkspace /> : active === 'Support & Refunds' ? <SupportWorkspace /> : active === 'Approvals' ? <ApprovalWorkspace /> : active === 'Attendance & Performance' ? <DriverPerformanceWorkspace /> : active === 'Drivers' ? <DriverManagementWorkspace /> : active === 'Rate Settings' ? <FareManagementWorkspace /> : active === 'Vehicles' ? <VehicleManagementWorkspace /> : <>
+      {active === 'Customers' ? <CustomerManagementWorkspace /> : active === 'Notifications' ? <NotificationWorkspace /> : active === 'Payout Profiles' ? <PayoutProfilesWorkspace /> : active === 'Driver Earnings' ? <EarningsWorkspace /> : active === 'Support & Refunds' ? <SupportWorkspace /> : active === 'Approvals' ? <ApprovalWorkspace /> : active === 'Attendance & Performance' ? <DriverPerformanceWorkspace /> : active === 'Drivers' ? <DriverManagementWorkspace /> : active === 'Rate Settings' ? <FareManagementWorkspace /> : active === 'Vehicles' ? <VehicleManagementWorkspace /> : <>
       <section className="welcome"><div><p className="eyebrow">TUESDAY, 24 DECEMBER 2026</p><h2>Welcome back, Admin <span>✦</span></h2><p>Here’s what’s happening across Kokan Rides today.</p></div><button className="date-button"><Clock3 size={16}/> Today <ChevronDown size={15}/></button></section>
       <section className="stats">
         <Stat icon={<ClipboardList/>} label="Total rides today" value="1,248" change="+12.5%" />
