@@ -1060,7 +1060,1165 @@ export const sendAdminAnnouncement = onCall(async (request) => {
   return { ok: true, announcementId, sent: recipients.size, audience, truncated: recipients.size === 450 };
 });
 
+export const scheduleAdminAnnouncement = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const title = requiredString(request.data?.title, "title");
+  const body = requiredString(request.data?.body, "body");
+  const audience = request.data?.audience;
+  const scheduledAtMs = Number(request.data?.scheduledAt);
+  if (title.length > 90 || body.length > 1000) throw new HttpsError("invalid-argument", "Title or message is too long.");
+  if (!["all", "drivers", "customers"].includes(audience)) throw new HttpsError("invalid-argument", "Choose a valid audience.");
+  if (!Number.isFinite(scheduledAtMs) || scheduledAtMs < Date.now() + 60_000 || scheduledAtMs > Date.now() + 90 * 24 * 60 * 60 * 1000) {
+    throw new HttpsError("invalid-argument", "Choose a time at least one minute from now and within 90 days.");
+  }
+  const ref = db.collection("adminAnnouncements").doc();
+  await ref.create({ title, body, audience, status: "queued", recipientCount: 0, createdBy: adminUid,
+    scheduledAt: new Date(scheduledAtMs), createdAt: FieldValue.serverTimestamp(), delivery: "in_app" });
+  await db.collection("adminAuditLogs").add({ actorUid: adminUid, action: "announcement_scheduled", announcementId: ref.id, audience, title, scheduledAt: new Date(scheduledAtMs), createdAt: FieldValue.serverTimestamp() });
+  return { ok: true, announcementId: ref.id, status: "queued" };
+});
+
+export const dispatchScheduledAdminAnnouncements = onSchedule("every 5 minutes", async () => {
+  const due = await db.collection("adminAnnouncements").where("status", "==", "queued")
+    .where("scheduledAt", "<=", new Date()).orderBy("scheduledAt", "asc").limit(10).get();
+  for (const announcement of due.docs) {
+    const claimed = await db.runTransaction(async tx => {
+      const fresh = await tx.get(announcement.ref);
+      if (!fresh.exists || fresh.get("status") !== "queued") return false;
+      tx.update(announcement.ref, { status: "processing", processingAt: FieldValue.serverTimestamp() });
+      return true;
+    });
+    if (!claimed) continue;
+    try {
+      const data = announcement.data();
+      const audience = String(data.audience ?? "all");
+      const users = audience === "all" ? await db.collection("users").limit(450).get()
+        : await db.collection("users").where("role", "==", audience === "drivers" ? "driver" : "customer").limit(450).get();
+      const batch = db.batch();
+      for (const user of users.docs) {
+        batch.create(user.ref.collection("notifications").doc(), {
+          title: String(data.title), body: String(data.body), type: "admin_announcement",
+          announcementId: announcement.id, audience, isRead: false, createdAt: FieldValue.serverTimestamp()
+        });
+      }
+      batch.update(announcement.ref, { status: "sent", recipientCount: users.size, sentAt: FieldValue.serverTimestamp(),
+        truncated: users.size === 450 });
+      await batch.commit();
+    } catch (error) {
+      await announcement.ref.update({ status: "failed", failureReason: error instanceof Error ? error.message.slice(0, 300) : "Dispatch failed", failedAt: FieldValue.serverTimestamp() });
+    }
+  }
+});
+
 export const listAdminAnnouncements = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("adminAnnouncements").orderBy("createdAt", "desc").limit(100).get();
+  return { announcements: snapshot.docs.map(doc => {
+    const d = doc.data();
+    return { id: doc.id, title: String(d.title ?? ""), body: String(d.body ?? ""), audience: String(d.audience ?? "all"), recipientCount: Number(d.recipientCount ?? 0), createdAt: asMillis(d.createdAt), delivery: String(d.delivery ?? "in_app"), status: String(d.status ?? "sent"), scheduledAt: asMillis(d.scheduledAt) };
+  }) };
+});
+
+export const listMyNotifications = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const snapshot = await db.collection("users").doc(request.auth.uid).collection("notifications")
+    .orderBy("createdAt", "desc").limit(100).get();
+  return { notifications: snapshot.docs.map(doc => {
+    const d = doc.data();
+    return { id: doc.id, title: String(d.title ?? "Kokan Rides update"), body: String(d.body ?? ""),
+      type: String(d.type ?? "general"), rideId: d.rideId ?? null, isRead: d.isRead === true,
+      createdAt: asMillis(d.createdAt) };
+  }) };
+});
+
+export const markMyNotificationRead = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const notificationId = requiredString(request.data?.notificationId, "notificationId");
+  const ref = db.collection("users").doc(request.auth.uid).collection("notifications").doc(notificationId);
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "Notification not found.");
+    tx.update(ref, { isRead: true, readAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true, notificationId };
+});
+
+export const listMyDriverPayoutHistory = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const snapshot = await db.collection("driverEarnings").where("driverUid", "==", request.auth.uid)
+    .where("payoutStatus", "==", "paid").orderBy("paidAt", "desc").limit(100).get();
+  return { payouts: snapshot.docs.map(doc => {
+    const d = doc.data();
+    return {
+      rideId: String(d.rideId ?? doc.id),
+      amount: Number(d.driverGrossEarning ?? 0),
+      payoutReference: d.payoutReference ?? null,
+      paidAt: asMillis(d.paidAt),
+      paymentMethod: String(d.paymentMethod ?? "unknown"),
+      approvedBy: d.payoutApprovedBy ?? null
+    };
+  }) };
+});
+
+export const getMyDriverEarningsStatement = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const uid = request.auth.uid;
+  const snapshot = await db.collection("driverEarnings").where("driverUid", "==", uid)
+    .orderBy("createdAt", "desc").limit(500).get();
+  const now = Date.now();
+  const weekCutoff = now - 7 * 24 * 60 * 60 * 1000;
+  const monthCutoff = now - 30 * 24 * 60 * 60 * 1000;
+  const rows = snapshot.docs.map(doc => {
+    const d = doc.data();
+    return {
+      rideId: String(d.rideId ?? doc.id), createdAt: asMillis(d.createdAt),
+      grossFare: Number(d.grossFare ?? 0), platformFee: Number(d.platformFee ?? 0),
+      driverGrossEarning: Number(d.driverGrossEarning ?? 0),
+      paymentMethod: String(d.paymentMethod ?? "unknown"),
+      paymentStatus: String(d.paymentStatus ?? "pending_confirmation"),
+      payoutStatus: String(d.payoutStatus ?? "not_ready"),
+      payoutReference: d.payoutReference ?? null
+    };
+  });
+  const summarize = (items: typeof rows) => ({
+    rides: items.length,
+    recorded: Math.round(items.reduce((sum, d) => sum + d.driverGrossEarning, 0) * 100) / 100,
+    paid: Math.round(items.filter(d => d.payoutStatus === "paid").reduce((sum, d) => sum + d.driverGrossEarning, 0) * 100) / 100,
+    pending: Math.round(items.filter(d => d.payoutStatus !== "paid").reduce((sum, d) => sum + d.driverGrossEarning, 0) * 100) / 100
+  });
+  return {
+    generatedAt: now,
+    periods: {
+      last7Days: summarize(rows.filter(d => d.createdAt >= weekCutoff)),
+      last30Days: summarize(rows.filter(d => d.createdAt >= monthCutoff)),
+      recordsFetched: rows.length
+    },
+    earnings: rows
+  };
+});
+
+export const listDriverEarningsAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("driverEarnings").orderBy("createdAt", "desc").limit(200).get();
+  return { earnings: snapshot.docs.map(doc => { const d = doc.data(); return { rideId: d.rideId, driverUid: d.driverUid, grossFare: d.grossFare, commissionPercent: d.commissionPercent, platformFee: d.platformFee, driverGrossEarning: d.driverGrossEarning, paymentMethod: d.paymentMethod, paymentStatus: d.paymentStatus, payoutStatus: d.payoutStatus, payoutReference: d.payoutReference ?? null, payoutPreparedBy: d.payoutPreparedBy ?? null, payoutApprovedBy: d.payoutApprovedBy ?? null, createdAt: d.createdAt?.toMillis?.() ?? null }; }) };
+});
+
+export const getDriverSettlementSummaryAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("driverEarnings").orderBy("createdAt", "desc").limit(1000).get();
+  const byDriver = new Map<string, { driverUid: string; rides: number; grossFare: number; driverEarning: number; paid: number; pending: number; disputed: number }>();
+  for (const doc of snapshot.docs) {
+    const d = doc.data();
+    const uid = String(d.driverUid ?? "");
+    if (!uid) continue;
+    const row = byDriver.get(uid) ?? { driverUid: uid, rides: 0, grossFare: 0, driverEarning: 0, paid: 0, pending: 0, disputed: 0 };
+    const earning = Number(d.driverGrossEarning ?? 0);
+    row.rides += 1;
+    row.grossFare += Number(d.grossFare ?? 0);
+    row.driverEarning += earning;
+    if (d.payoutStatus === "paid") row.paid += earning;
+    else row.pending += earning;
+    if (d.paymentStatus === "disputed") row.disputed += 1;
+    byDriver.set(uid, row);
+  }
+  return {
+    recordsScanned: snapshot.size,
+    drivers: [...byDriver.values()].map(d => ({
+      ...d,
+      grossFare: Math.round(d.grossFare * 100) / 100,
+      driverEarning: Math.round(d.driverEarning * 100) / 100,
+      paid: Math.round(d.paid * 100) / 100,
+      pending: Math.round(d.pending * 100) / 100
+    })).sort((a, b) => b.pending - a.pending)
+  };
+});
+
+export const updateDriverEarningAdmin = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const paymentStatus = request.data?.paymentStatus;
+  const payoutStatus = request.data?.payoutStatus;
+  const payoutReference = typeof request.data?.payoutReference === "string" ? request.data.payoutReference.trim() : "";
+  const note = requiredString(request.data?.note, "note");
+  if (!["pending_confirmation", "confirmed", "disputed"].includes(paymentStatus)) throw new HttpsError("invalid-argument", "Invalid payment status.");
+  if (!["not_ready", "ready", "paid", "on_hold"].includes(payoutStatus)) throw new HttpsError("invalid-argument", "Invalid payout status.");
+  if (payoutReference.length > 120) throw new HttpsError("invalid-argument", "Payout reference is too long.");
+  if (payoutStatus === "paid" && (paymentStatus !== "confirmed" || payoutReference.length < 4)) throw new HttpsError("failed-precondition", "Confirm customer payment and enter a payout reference before marking paid.");
+  if (note.length > 1000) throw new HttpsError("invalid-argument", "Note is too long.");
+  const earningRef = db.collection("driverEarnings").doc(rideId);
+  const rideRef = db.collection("rides").doc(rideId);
+  const auditRef = db.collection("adminAuditLogs").doc();
+
+  const referenceKey = payoutReference ? encodeURIComponent(payoutReference.toLowerCase()) : "";
+  const referenceRef = referenceKey ? db.collection("payoutReferenceClaims").doc(referenceKey) : null;
+  let notifyDriverUid = "";
+  await db.runTransaction(async tx => {
+    const earningSnap = await tx.get(earningRef);
+    if (!earningSnap.exists) throw new HttpsError("not-found", "Earning record not found.");
+    const earning = earningSnap.data()!;
+    notifyDriverUid = String(earning.driverUid ?? "");
+    if (earning.payoutStatus === "paid") throw new HttpsError("failed-precondition", "A paid payout is locked and cannot be paid again or reset.");
+    if (payoutStatus === "paid") {
+      if (earning.payoutStatus !== "ready") throw new HttpsError("failed-precondition", "Payout must first be prepared as ready by an admin.");
+      if (!earning.payoutPreparedBy || earning.payoutPreparedBy === adminUid) throw new HttpsError("permission-denied", "A different admin must approve and record the payout.");
+      if (!referenceRef) throw new HttpsError("invalid-argument", "A payout reference is required.");
+      const referenceSnap = await tx.get(referenceRef);
+      if (referenceSnap.exists && referenceSnap.data()?.rideId !== rideId) throw new HttpsError("already-exists", "This payout reference has already been used.");
+      tx.create(referenceRef, { rideId, driverUid: earning.driverUid, createdBy: adminUid, createdAt: FieldValue.serverTimestamp() });
+    }
+    tx.update(earningRef, {
+      paymentStatus, payoutStatus, payoutReference: payoutReference || null, adminNote: note,
+      updatedBy: adminUid, updatedAt: FieldValue.serverTimestamp(),
+      ...(payoutStatus === "ready" ? { payoutPreparedBy: adminUid, payoutPreparedAt: FieldValue.serverTimestamp() } : {}),
+      ...(payoutStatus === "paid" ? { payoutApprovedBy: adminUid, paidAt: FieldValue.serverTimestamp() } : {})
+    });
+    tx.update(rideRef, { paymentStatus: paymentStatus === "confirmed" ? "paid" : paymentStatus, updatedAt: FieldValue.serverTimestamp() });
+    tx.create(auditRef, { actorUid: adminUid, action: "driver_earning_updated", rideId, driverUid: earning.driverUid, paymentStatus, payoutStatus, payoutReference: payoutReference || null, note, createdAt: FieldValue.serverTimestamp() });
+    if (payoutStatus === "paid" && notifyDriverUid) {
+      const driverNotificationRef = db.collection("users").doc(notifyDriverUid).collection("notifications").doc();
+      tx.create(driverNotificationRef, { title: "Payout completed", body: "Your driver payout has been marked paid. Reference: " + payoutReference, type: "driver_payout_paid", rideId, isRead: false, createdAt: FieldValue.serverTimestamp() });
+    }
+  });
+  if (payoutStatus === "paid" && notifyDriverUid) {
+    await sendUserPush(notifyDriverUid, "Kokan Rides payout completed", "Your driver payout has been marked paid. Check payout history for the reference.", { type: "driver_payout_paid", rideId });
+  }
+  return { ok: true, rideId, paymentStatus, payoutStatus };
+});
+export const updateMyActiveRideLocation = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const driverUid = request.auth.uid;
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const latitude = request.data?.latitude;
+  const longitude = request.data?.longitude;
+  const accuracy = request.data?.accuracy;
+  if (typeof latitude !== "number" || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+      typeof longitude !== "number" || !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+      (accuracy !== undefined && (typeof accuracy !== "number" || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 1000))) {
+    throw new HttpsError("invalid-argument", "Invalid location coordinates or accuracy.");
+  }
+  const rideRef = db.collection("rides").doc(rideId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(rideRef);
+    if (!snap.exists) throw new HttpsError("not-found", "Ride was not found.");
+    const ride = snap.data()!;
+    if (ride.driverUid !== driverUid || ride.bookingType !== "scheduled" ||
+        !["driver_accepted", "in_progress"].includes(String(ride.status))) {
+      throw new HttpsError("permission-denied", "Only the assigned driver can share location for an accepted active ride.");
+    }
+    tx.update(rideRef, {
+      driverLocation: { latitude, longitude, accuracy: accuracy ?? null, updatedAt: FieldValue.serverTimestamp() },
+      updatedAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, rideId };
+});
+
+export const getCustomerRideTracking = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const snap = await db.collection("rides").doc(rideId).get();
+  if (!snap.exists) throw new HttpsError("not-found", "Ride was not found.");
+  const ride = snap.data()!;
+  if (ride.customerUid !== request.auth.uid) {
+    throw new HttpsError("permission-denied", "You can only view your own ride.");
+  }
+  const location = ride.driverLocation;
+  const validLocation = location && typeof location.latitude === "number" &&
+    typeof location.longitude === "number" && location.updatedAt;
+  return {
+    rideId,
+    status: typeof ride.status === "string" ? ride.status : "unknown",
+    driverUid: typeof ride.driverUid === "string" ? ride.driverUid : null,
+    driverLocation: validLocation ? {
+      latitude: location.latitude,
+      longitude: location.longitude,
+      accuracy: typeof location.accuracy === "number" ? location.accuracy : null,
+      updatedAt: asMillis(location.updatedAt)
+    } : null
+  };
+});
+
+export const submitRideSupportTicket = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const customerUid = request.auth.uid;
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const category = request.data?.category;
+  const descriptionValue = request.data?.description;
+  const allowed = ["driver_behaviour", "fare_or_payment", "lost_item", "safety", "ride_issue", "other"];
+  if (typeof category !== "string" || !allowed.includes(category)) {
+    throw new HttpsError("invalid-argument", "Choose a valid support category.");
+  }
+  if (typeof descriptionValue !== "string" || descriptionValue.trim().length < 10 || descriptionValue.trim().length > 1500) {
+    throw new HttpsError("invalid-argument", "Describe the issue in 10 to 1500 characters.");
+  }
+  const rideRef = db.collection("rides").doc(rideId);
+  const ticketRef = db.collection("supportTickets").doc();
+  const auditRef = db.collection("rideAuditLogs").doc();
+  await db.runTransaction(async (tx) => {
+    const rideSnap = await tx.get(rideRef);
+    if (!rideSnap.exists) throw new HttpsError("not-found", "Ride was not found.");
+    const ride = rideSnap.data()!;
+    if (ride.customerUid !== customerUid) throw new HttpsError("permission-denied", "You can only report your own ride.");
+    tx.create(ticketRef, {
+      rideId, customerUid,
+      driverUid: typeof ride.driverUid === "string" ? ride.driverUid : null,
+      category,
+      description: descriptionValue.trim(),
+      status: "open",
+      refundStatus: "not_requested",
+      refundAmount: null,
+      adminNote: null,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      rideId, actorUid: customerUid, actorRole: "customer",
+      action: "ride_support_ticket_created", ticketId: ticketRef.id,
+      category, createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, ticketId: ticketRef.id, status: "open" };
+});
+
+export const listMySupportTickets = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const snapshot = await db.collection("supportTickets")
+    .where("customerUid", "==", request.auth.uid)
+    .orderBy("createdAt", "desc").limit(50).get();
+  return { tickets: snapshot.docs.map(doc => {
+    const data = doc.data();
+    return {
+      id: doc.id, rideId: data.rideId, category: data.category,
+      description: data.description, status: data.status,
+      refundStatus: data.refundStatus, refundAmount: data.refundAmount,
+      adminNote: data.adminNote,
+      createdAt: asMillis(data.createdAt) || null
+    };
+  }) };
+});
+
+export const listSupportTicketsAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("supportTickets")
+    .orderBy("createdAt", "desc").limit(200).get();
+  return { tickets: snapshot.docs.map(doc => {
+    const data = doc.data();
+    return {
+      id: doc.id, rideId: data.rideId, customerUid: data.customerUid,
+      driverUid: data.driverUid, category: data.category,
+      description: data.description, status: data.status,
+      refundStatus: data.refundStatus, refundAmount: data.refundAmount,
+      adminNote: data.adminNote, createdAt: asMillis(data.createdAt) || null
+    };
+  }) };
+});
+
+export const updateSupportTicketAdmin = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const ticketId = requiredString(request.data?.ticketId, "ticketId");
+  const status = request.data?.status;
+  const refundStatus = request.data?.refundStatus;
+  const adminNoteValue = request.data?.adminNote;
+  const refundAmount = request.data?.refundAmount;
+  if (!["open", "investigating", "resolved", "rejected"].includes(status)) {
+    throw new HttpsError("invalid-argument", "Invalid ticket status.");
+  }
+  if (!["not_requested", "under_review", "approved", "declined", "processed"].includes(refundStatus)) {
+    throw new HttpsError("invalid-argument", "Invalid refund status.");
+  }
+  if (typeof adminNoteValue !== "string" || adminNoteValue.trim().length < 3 || adminNoteValue.trim().length > 1000) {
+    throw new HttpsError("invalid-argument", "Admin note must be 3 to 1000 characters.");
+  }
+  if (refundAmount !== null && refundAmount !== undefined &&
+      (typeof refundAmount !== "number" || !Number.isFinite(refundAmount) || refundAmount < 0 || refundAmount > 100000)) {
+    throw new HttpsError("invalid-argument", "Invalid refund amount.");
+  }
+  const ref = db.collection("supportTickets").doc(ticketId);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "Support ticket not found.");
+    tx.update(ref, {
+      status, refundStatus,
+      refundAmount: refundAmount ?? null,
+      adminNote: adminNoteValue.trim(),
+      updatedBy: adminUid,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      actorUid: adminUid, action: "support_ticket_updated",
+      ticketId, status, refundStatus, refundAmount: refundAmount ?? null,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, ticketId, status, refundStatus };
+});
+
+export const submitCustomerRideReview = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const customerUid = request.auth.uid;
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const rating = request.data?.rating;
+  const commentValue = request.data?.comment;
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    throw new HttpsError("invalid-argument", "Choose a rating from 1 to 5 stars.");
+  }
+  if (typeof commentValue !== "string" || commentValue.trim().length > 500) {
+    throw new HttpsError("invalid-argument", "Review must be 500 characters or fewer.");
+  }
+  const rideRef = db.collection("rides").doc(rideId);
+  const reviewRef = db.collection("rideReviews").doc(rideId);
+  const auditRef = db.collection("rideAuditLogs").doc();
+  let driverUid = "";
+  await db.runTransaction(async (tx) => {
+    const rideSnap = await tx.get(rideRef);
+    if (!rideSnap.exists) throw new HttpsError("not-found", "Ride was not found.");
+    const ride = rideSnap.data()!;
+    if (ride.customerUid !== customerUid) {
+      throw new HttpsError("permission-denied", "You can only review your own ride.");
+    }
+    if (ride.status !== "completed" || typeof ride.driverUid !== "string") {
+      throw new HttpsError("failed-precondition", "You can review only a completed ride with an assigned driver.");
+    }
+    const existing = await tx.get(reviewRef);
+    if (existing.exists) throw new HttpsError("already-exists", "This ride has already been reviewed.");
+    driverUid = ride.driverUid;
+    const driverRef = db.collection("driverApplications").doc(driverUid);
+    const driverSnap = await tx.get(driverRef);
+    if (!driverSnap.exists || driverSnap.get("reviewStatus") !== "approved") {
+      throw new HttpsError("failed-precondition", "Verified driver profile is unavailable.");
+    }
+    const driver = driverSnap.data()!;
+    const previousCount = Number.isInteger(driver.ratingCount) ? driver.ratingCount : 0;
+    const previousTotal = typeof driver.ratingTotal === "number" ? driver.ratingTotal : 0;
+    const ratingCount = previousCount + 1;
+    const ratingTotal = previousTotal + rating;
+    tx.update(driverRef, {
+      ratingCount, ratingTotal,
+      averageRating: Math.round((ratingTotal / ratingCount) * 100) / 100,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(reviewRef, {
+      rideId, customerUid, driverUid, rating, comment: commentValue.trim(),
+      createdAt: FieldValue.serverTimestamp()
+    });
+    tx.update(rideRef, { reviewSubmitted: true, reviewRating: rating, reviewSubmittedAt: FieldValue.serverTimestamp() });
+    tx.create(auditRef, {
+      rideId, actorUid: customerUid, actorRole: "customer", action: "ride_review_submitted",
+      driverUid, rating, createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, rideId, driverUid };
+});
+
+export const getCustomerRideDriverDetails = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const rideSnap = await db.collection("rides").doc(rideId).get();
+  if (!rideSnap.exists) throw new HttpsError("not-found", "Ride was not found.");
+  const ride = rideSnap.data()!;
+  if (ride.customerUid !== request.auth.uid) {
+    throw new HttpsError("permission-denied", "You can only view your own ride.");
+  }
+  if (!["driver_assigned", "driver_accepted", "in_progress"].includes(String(ride.status)) ||
+      typeof ride.driverUid !== "string") {
+    throw new HttpsError("failed-precondition", "Driver details are available after a driver is assigned.");
+  }
+  const driverSnap = await db.collection("driverApplications").doc(ride.driverUid).get();
+  if (!driverSnap.exists || driverSnap.get("reviewStatus") !== "approved") {
+    throw new HttpsError("not-found", "Verified driver details are not available.");
+  }
+  const driver = driverSnap.data()!;
+  let profilePhotoUrl: string | null = null;
+  const profilePhotoPath = driver.documents?.profilePhoto;
+  if (typeof profilePhotoPath === "string" &&
+      profilePhotoPath.startsWith(`driverDocuments/${ride.driverUid}/profilePhoto_`) &&
+      !profilePhotoPath.includes("..")) {
+    try {
+      const [url] = await getStorage().bucket().file(profilePhotoPath).getSignedUrl({
+        version: "v4", action: "read", expires: Date.now() + 5 * 60 * 1000
+      });
+      profilePhotoUrl = url;
+    } catch {
+      profilePhotoUrl = null;
+    }
+  }
+  return {
+    name: typeof driver.driverName === "string" ? driver.driverName : "Kokan Rides Driver",
+    phone: typeof driver.phoneNumber === "string" ? driver.phoneNumber : null,
+    vehicleNumber: typeof driver.vehicleNumber === "string" ? driver.vehicleNumber : null,
+    vehicleModel: typeof driver.vehicleModel === "string" ? driver.vehicleModel : null,
+    category: typeof driver.category === "string" ? driver.category : null,
+    averageRating: typeof driver.averageRating === "number" ? driver.averageRating : null,
+    ratingCount: Number.isInteger(driver.ratingCount) ? driver.ratingCount : 0,
+    profilePhotoUrl
+  };
+});
+
+export const listDriverCustomerReviews = onCall(async (request) => {
+  requireAdmin(request);
+  const driverUid = requiredString(request.data?.driverUid, "driverUid");
+  const snapshot = await db.collection("rideReviews")
+    .where("driverUid", "==", driverUid)
+    .orderBy("createdAt", "desc")
+    .limit(50)
+    .get();
+  return {
+    reviews: snapshot.docs.map((doc) => {
+      const data = doc.data();
+      return {
+        id: doc.id,
+        rideId: typeof data.rideId === "string" ? data.rideId : doc.id,
+        rating: typeof data.rating === "number" ? data.rating : 0,
+        comment: typeof data.comment === "string" ? data.comment : "",
+        createdAt: asMillis(data.createdAt) || null
+      };
+    })
+  };
+});
+
+export const listDriverManagement = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("driverApplications")
+    .orderBy("updatedAt", "desc")
+    .limit(200)
+    .get();
+  return {
+    drivers: snapshot.docs.map((doc) => {
+      const data = doc.data();
+      return {
+        id: doc.id,
+        name: typeof data.driverName === "string" ? data.driverName : "Unknown driver",
+        phone: typeof data.phoneNumber === "string" ? data.phoneNumber : "",
+        category: typeof data.category === "string" ? data.category : "",
+        vehicleSubtype: typeof data.vehicleSubtype === "string" ? data.vehicleSubtype : null,
+        vehicle: typeof data.vehicleNumber === "string" ? data.vehicleNumber : "",
+        vehicleModel: typeof data.vehicleModel === "string" ? data.vehicleModel : "",
+        reviewStatus: typeof data.reviewStatus === "string" ? data.reviewStatus : "pending",
+        accountStatus: typeof data.accountStatus === "string" ? data.accountStatus : "active",
+        averageRating: typeof data.averageRating === "number" ? data.averageRating : null,
+        ratingCount: Number.isInteger(data.ratingCount) ? data.ratingCount : 0,
+        updatedAt: data.updatedAt?.toMillis?.() ?? null
+      };
+    })
+  };
+});
+
+export const setDriverAccountStatus = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const driverUid = requiredString(request.data?.driverUid, "driverUid");
+  const status = request.data?.status;
+  if (status !== "active" && status !== "suspended") {
+    throw new HttpsError("invalid-argument", "Account status must be active or suspended.");
+  }
+  const reasonValue = request.data?.reason;
+  if (typeof reasonValue !== "string" || reasonValue.trim().length === 0 || reasonValue.trim().length > 500) {
+    throw new HttpsError("invalid-argument", "A reason between 1 and 500 characters is required.");
+  }
+  const reason = reasonValue.trim();
+
+  const driverRef = db.collection("driverApplications").doc(driverUid);
+  const userRef = db.collection("users").doc(driverUid);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async (tx) => {
+    const driverSnap = await tx.get(driverRef);
+    if (!driverSnap.exists) throw new HttpsError("not-found", "Driver application was not found.");
+    if (driverSnap.get("reviewStatus") !== "approved") {
+      throw new HttpsError("failed-precondition", "Only approved drivers can be activated or suspended.");
+    }
+    tx.set(driverRef, {
+      accountStatus: status,
+      accountStatusReason: reason,
+      accountStatusChangedBy: adminUid,
+      accountStatusChangedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    tx.set(userRef, {
+      driverAccountStatus: status,
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    tx.create(auditRef, {
+      actorUid: adminUid,
+      action: status === "suspended" ? "driver_suspended" : "driver_reactivated",
+      targetUid: driverUid,
+      reason,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, driverUid, status };
+});
+
+/**
+ * Creates a short-lived indicative quote using a server-computed Google route.
+ * The client supplies coordinates only; distance, duration and price are
+ * calculated here and must never be trusted from the client.
+ */
+
+export const searchRidePlaces = onCall({ secrets: [googleMapsServerKey] }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const query = requiredString(request.data?.query, "query");
+  if (query.length < 2 || query.length > 120) {
+    throw new HttpsError("invalid-argument", "Search must contain 2 to 120 characters.");
+  }
+  const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": googleMapsServerKey.value(),
+      "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.types"
+    },
+    body: JSON.stringify({
+      textQuery: query,
+      languageCode: "en",
+      regionCode: "IN",
+      maxResultCount: 8
+    })
+  });
+  if (!response.ok) {
+    throw new HttpsError("unavailable", "Place search is temporarily unavailable.");
+  }
+  const data = await response.json() as {
+    places?: Array<{
+      id?: string;
+      displayName?: { text?: string };
+      formattedAddress?: string;
+      location?: { latitude?: number; longitude?: number };
+      types?: string[];
+    }>
+  };
+  return {
+    places: (data.places ?? []).flatMap((place) => {
+      const latitude = place.location?.latitude;
+      const longitude = place.location?.longitude;
+      if (!place.id || typeof latitude !== "number" || typeof longitude !== "number") return [];
+      return [{
+        placeId: place.id,
+        name: place.displayName?.text ?? "Unnamed place",
+        address: place.formattedAddress ?? "",
+        latitude,
+        longitude,
+        isRailwayStation: (place.types ?? []).some((type) => type.includes("train_station") || type.includes("transit_station"))
+      }];
+    })
+  };
+});
+
+export const createFareQuote = onCall(
+  { secrets: [googleMapsServerKey] },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+    const category = request.data?.category as RideCategory;
+    if (!allowedCategories.includes(category)) {
+      throw new HttpsError("invalid-argument", "Unsupported ride category.");
+    }
+    const pickup = request.data?.pickup;
+    const drop = request.data?.drop;
+    const validPoint = (point: any) => point && typeof point.latitude === "number" &&
+      typeof point.longitude === "number" && Number.isFinite(point.latitude) &&
+      Number.isFinite(point.longitude) && point.latitude >= -90 && point.latitude <= 90 &&
+      point.longitude >= -180 && point.longitude <= 180;
+    if (!validPoint(pickup) || !validPoint(drop)) {
+      throw new HttpsError("invalid-argument", "Valid pickup and drop coordinates are required.");
+    }
+    const apiKey = googleMapsServerKey.value();
+    if (!apiKey) throw new HttpsError("failed-precondition", "Google Maps server key is not configured.");
+
+    const routeResponse = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": "routes.distanceMeters,routes.duration"
+      },
+      body: JSON.stringify({
+        origin: { location: { latLng: { latitude: pickup.latitude, longitude: pickup.longitude } } },
+        destination: { location: { latLng: { latitude: drop.latitude, longitude: drop.longitude } } },
+        travelMode: "DRIVE",
+        routingPreference: "TRAFFIC_AWARE",
+        units: "METRIC"
+      })
+    });
+    if (!routeResponse.ok) {
+      throw new HttpsError("unavailable", "Route service could not calculate this journey.");
+    }
+    const routeData = await routeResponse.json() as {
+      routes?: Array<{ distanceMeters?: number; duration?: string }>;
+    };
+    const route = routeData.routes?.[0];
+    if (!route || typeof route.distanceMeters !== "number" || typeof route.duration !== "string") {
+      throw new HttpsError("not-found", "No drivable route was found for these locations.");
+    }
+    const durationSeconds = Number.parseFloat(route.duration.replace(/s$/, ""));
+    if (!Number.isFinite(durationSeconds) || durationSeconds < 0 ||
+        route.distanceMeters <= 0 || route.distanceMeters > 1000000) {
+      throw new HttpsError("failed-precondition", "The calculated route is outside supported limits.");
+    }
+
+    const fareSnapshot = await db.collection("fareConfigs")
+      .where("status", "==", "published")
+      .where("category", "==", category)
+      .orderBy("createdAt", "desc")
+      .limit(1).get();
+    if (fareSnapshot.empty) {
+      throw new HttpsError("failed-precondition", "Fare has not been configured for this ride category.");
+    }
+    const config = fareSnapshot.docs[0].data();
+    const numbers = ["baseFare", "perKm", "perMinute", "minimumFare"] as const;
+    for (const field of numbers) {
+      if (typeof config[field] !== "number" || !Number.isFinite(config[field]) || config[field] < 0) {
+        throw new HttpsError("failed-precondition", "Published fare configuration is invalid.");
+      }
+    }
+    const distanceKm = route.distanceMeters / 1000;
+    const durationMinutes = durationSeconds / 60;
+    const calculated = Math.max(
+      config.minimumFare as number,
+      (config.baseFare as number) + distanceKm * (config.perKm as number) +
+        durationMinutes * (config.perMinute as number)
+    );
+    const fare = Math.ceil(calculated);
+    const now = Date.now();
+    const quoteRef = db.collection("fareQuotes").doc();
+    await quoteRef.set({
+      uid: request.auth.uid,
+      category,
+      pickup: { latitude: pickup.latitude, longitude: pickup.longitude },
+      drop: { latitude: drop.latitude, longitude: drop.longitude },
+      distanceMeters: route.distanceMeters,
+      durationSeconds: Math.ceil(durationSeconds),
+      fare,
+      currency: "INR",
+      fareConfigId: fareSnapshot.docs[0].id,
+      commissionPercent: typeof config.commissionPercent === "number" ? config.commissionPercent : 0,
+      status: "quoted",
+      createdAt: FieldValue.serverTimestamp(),
+      expiresAt: new Date(now + 2 * 60 * 1000)
+    });
+    return {
+      quoteId: quoteRef.id,
+      category,
+      distanceMeters: route.distanceMeters,
+      durationSeconds: Math.ceil(durationSeconds),
+      fare,
+      currency: "INR",
+      expiresAt: now + 2 * 60 * 1000
+    };
+  }
+);
+
+/**
+ * Turns one unexpired, customer-owned fare quote into a ride request.
+ * The client cannot supply or change the fare, distance, duration or ride state.
+ */
+
+export const registerMyDeviceToken = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const token = requiredString(request.data?.token, "token");
+  const platform = request.data?.platform;
+  if (token.length < 30 || token.length > 4096 || (platform !== "android" && platform !== "ios")) {
+    throw new HttpsError("invalid-argument", "Invalid device token or platform.");
+  }
+  const tokenId = createHash("sha256").update(token).digest("hex");
+  await db.collection("users").doc(request.auth.uid).collection("deviceTokens").doc(tokenId).set({
+    token, platform, updatedAt: FieldValue.serverTimestamp()
+  }, { merge: true });
+  return { ok: true };
+});
+
+export const unregisterMyDeviceToken = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const token = requiredString(request.data?.token, "token");
+  const tokenId = createHash("sha256").update(token).digest("hex");
+  await db.collection("users").doc(request.auth.uid).collection("deviceTokens").doc(tokenId).delete();
+  return { ok: true };
+});
+
+export const createRideBooking = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const quoteId = requiredString(request.data?.quoteId, "quoteId");
+  const bookingType = request.data?.bookingType === "scheduled" ? "scheduled" : "now";
+  let scheduledAt: Date | null = null;
+  if (bookingType === "scheduled") {
+    const rawScheduledAt = request.data?.scheduledAt;
+    if (typeof rawScheduledAt !== "number" || !Number.isFinite(rawScheduledAt)) {
+      throw new HttpsError("invalid-argument", "A valid scheduled date and time is required.");
+    }
+    scheduledAt = new Date(rawScheduledAt);
+    const minimum = Date.now() + 30 * 60 * 1000;
+    const maximum = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    if (scheduledAt.getTime() < minimum || scheduledAt.getTime() > maximum) {
+      throw new HttpsError("invalid-argument", "Schedule rides at least 30 minutes and no more than 30 days ahead.");
+    }
+  }
+  if (!/^[A-Za-z0-9_-]{10,150}$/.test(quoteId)) {
+    throw new HttpsError("invalid-argument", "Invalid quote reference.");
+  }
+  const quoteRef = db.collection("fareQuotes").doc(quoteId);
+  const rideRef = db.collection("rides").doc();
+  const auditRef = db.collection("rideAuditLogs").doc();
+
+  await db.runTransaction(async (tx) => {
+    const quoteSnap = await tx.get(quoteRef);
+    if (!quoteSnap.exists) throw new HttpsError("not-found", "Fare quote was not found.");
+    const quote = quoteSnap.data()!;
+    if (quote.uid !== request.auth!.uid) {
+      throw new HttpsError("permission-denied", "This fare quote belongs to another account.");
+    }
+    if (quote.status !== "quoted") {
+      throw new HttpsError("failed-precondition", "This fare quote has already been used.");
+    }
+    const expiry = quote.expiresAt?.toMillis?.() ??
+      (quote.expiresAt instanceof Date ? quote.expiresAt.getTime() : 0);
+    if (!expiry || expiry <= Date.now()) {
+      throw new HttpsError("deadline-exceeded", "Fare quote expired. Please calculate a new estimate.");
+    }
+    if (!allowedCategories.includes(quote.category as RideCategory) ||
+        typeof quote.fare !== "number" || !Number.isFinite(quote.fare) || quote.fare <= 0 ||
+        typeof quote.distanceMeters !== "number" || typeof quote.durationSeconds !== "number" ||
+        !quote.pickup || !quote.drop || typeof quote.fareConfigId !== "string") {
+      throw new HttpsError("failed-precondition", "Fare quote data is incomplete.");
+    }
+
+    tx.create(rideRef, {
+      customerUid: request.auth!.uid,
+      category: quote.category,
+      pickup: quote.pickup,
+      drop: quote.drop,
+      distanceMeters: quote.distanceMeters,
+      estimatedDurationSeconds: quote.durationSeconds,
+      fareSnapshot: {
+        quoteId,
+        fareConfigId: quote.fareConfigId,
+        commissionPercent: typeof quote.commissionPercent === "number" ? quote.commissionPercent : 0,
+        quotedFare: quote.fare,
+        currency: quote.currency ?? "INR",
+        quotedAt: quote.createdAt ?? FieldValue.serverTimestamp()
+      },
+      bookingType,
+      scheduledAt: scheduledAt ? scheduledAt : null,
+      status: bookingType === "scheduled" ? "scheduled" : "searching",
+      paymentStatus: "pending",
+      paymentMethod: null,
+      driverUid: null,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.update(quoteRef, {
+      status: "used",
+      bookingId: rideRef.id,
+      usedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    const customerNotificationRef = db.collection("users").doc(request.auth!.uid).collection("notifications").doc();
+    tx.create(customerNotificationRef, { title: "Ride booking created", body: "Your Kokan Rides booking has been created.", type: "ride_booking_created", rideId: rideRef.id, isRead: false, createdAt: FieldValue.serverTimestamp() });
+    tx.create(auditRef, {
+      rideId: rideRef.id,
+      actorUid: request.auth!.uid,
+      actorRole: "customer",
+      action: bookingType === "scheduled" ? "ride_scheduled" : "ride_requested",
+      bookingType,
+      scheduledAt: scheduledAt ? scheduledAt : null,
+      fromState: null,
+      toState: bookingType === "scheduled" ? "scheduled" : "searching",
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+
+  return { ok: true, rideId: rideRef.id, status: bookingType === "scheduled" ? "scheduled" : "searching", bookingType };
+});
+
+export const cancelMyRide = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const uid = request.auth.uid;
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const reason = requiredString(request.data?.reason, "reason");
+  if (reason.length > 500) throw new HttpsError("invalid-argument", "Reason must be 500 characters or fewer.");
+  const actorRole = request.data?.actorRole;
+  if (actorRole !== "customer" && actorRole !== "driver") throw new HttpsError("invalid-argument", "Invalid cancellation actor.");
+  const ref = db.collection("rides").doc(rideId);
+  const auditRef = db.collection("rideAuditLogs").doc();
+  let result: Record<string, unknown> = {};
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "Ride not found.");
+    const ride = snap.data()!;
+    const isCustomer = actorRole === "customer" && ride.customerUid === uid;
+    const isDriver = actorRole === "driver" && ride.driverUid === uid;
+    if (!isCustomer && !isDriver) throw new HttpsError("permission-denied", "You are not allowed to cancel this ride.");
+    const status = ride.status;
+    const allowed = isCustomer
+      ? ["scheduled", "searching", "driver_assigned", "driver_accepted"].includes(status)
+      : ["driver_assigned", "driver_accepted"].includes(status);
+    if (!allowed) throw new HttpsError("failed-precondition", "This ride can no longer be cancelled in its current status.");
+    const fare = typeof ride.fareSnapshot?.quotedFare === "number" ? ride.fareSnapshot.quotedFare : 0;
+    const fee = isCustomer && ["driver_assigned", "driver_accepted"].includes(status)
+      ? Math.min(100, Math.round(fare * 0.10 * 100) / 100) : 0;
+    const fromState = status;
+    tx.update(ref, {
+      status: "cancelled",
+      cancelledBy: actorRole,
+      cancellationReason: reason,
+      cancelledAt: FieldValue.serverTimestamp(),
+      cancellationFeeAmount: fee,
+      cancellationFeeStatus: fee > 0 ? "pending_review" : "not_applicable",
+      cancellationPolicyVersion: "2026-12-v1",
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    const otherUid = isCustomer ? (typeof ride.driverUid === "string" ? ride.driverUid : "") : (typeof ride.customerUid === "string" ? ride.customerUid : "");
+    if (otherUid) {
+      const notificationRef = db.collection("users").doc(otherUid).collection("notifications").doc();
+      tx.create(notificationRef, { title: "Ride cancelled", body: "A ride you were connected to has been cancelled.", type: "ride_cancelled", rideId, isRead: false, createdAt: FieldValue.serverTimestamp() });
+    }
+    tx.create(auditRef, {
+      rideId, actorUid: uid, actorRole,
+      action: "ride_cancelled", fromState, toState: "cancelled",
+      reason, cancellationFeeAmount: fee,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    result = { ok: true, rideId, status: "cancelled", cancellationFeeAmount: fee,
+      cancellationFeeStatus: fee > 0 ? "pending_review" : "not_applicable" };
+  });
+  return result;
+});
+
+export const listCancellationCasesAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("rides")
+    .where("status", "==", "cancelled")
+    .orderBy("cancelledAt", "desc").limit(200).get();
+  return { cases: snapshot.docs.map(doc => {
+    const data = doc.data();
+    return {
+      rideId: doc.id, customerUid: data.customerUid,
+      driverUid: data.driverUid ?? null, cancelledBy: data.cancelledBy ?? null,
+      reason: data.cancellationReason ?? "", feeAmount: data.cancellationFeeAmount ?? 0,
+      feeStatus: data.cancellationFeeStatus ?? "not_applicable",
+      cancelledAt: data.cancelledAt?.toMillis?.() ?? null
+    };
+  }) };
+});
+
+export const updateCancellationFeeReviewAdmin = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const feeStatus = request.data?.feeStatus;
+  const note = requiredString(request.data?.note, "note");
+  if (!["waived", "upheld", "not_applicable"].includes(feeStatus)) {
+    throw new HttpsError("invalid-argument", "Invalid cancellation fee decision.");
+  }
+  if (note.length > 1000) throw new HttpsError("invalid-argument", "Note is too long.");
+  const ref = db.collection("rides").doc(rideId);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists || snap.data()?.status !== "cancelled") throw new HttpsError("not-found", "Cancelled ride not found.");
+    tx.update(ref, {
+      cancellationFeeStatus: feeStatus,
+      cancellationFeeAdminNote: note,
+      cancellationFeeReviewedBy: adminUid,
+      cancellationFeeReviewedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      actorUid: adminUid, action: "cancellation_fee_reviewed",
+      rideId, feeStatus, note, createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, rideId, feeStatus };
+});
+
+export const getPublishedFareConfigs = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const snapshot = await db.collection("fareConfigs")
+    .where("status", "==", "published")
+    .orderBy("createdAt", "desc")
+    .limit(100)
+    .get();
+  const latest = new Map<string, Record<string, unknown>>();
+  for (const doc of snapshot.docs) {
+    const data = doc.data();
+    const category = data.category;
+    if (typeof category !== "string" || !allowedCategories.includes(category as RideCategory) || latest.has(category)) continue;
+    latest.set(category, {
+      category,
+      baseFare: data.baseFare,
+      perKm: data.perKm,
+      perMinute: data.perMinute,
+      minimumFare: data.minimumFare,
+      waitingCharge: data.waitingCharge ?? 0,
+      commissionPercent: data.commissionPercent,
+      currency: "INR"
+    });
+  }
+  return { fares: Array.from(latest.values()) };
+});
+
+export const publishFareConfig = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const category = request.data?.category as RideCategory;
+  if (!allowedCategories.includes(category)) {
+    throw new HttpsError("invalid-argument", "Unsupported ride category.");
+  }
+  const fields = ["baseFare", "perKm", "perMinute", "minimumFare", "commissionPercent", "waitingCharge"] as const;
+  const values: Record<string, number> = {};
+  for (const field of fields) {
+    const value = request.data?.[field];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100000) {
+      throw new HttpsError("invalid-argument", `Invalid ${field}.`);
+    }
+    values[field] = value;
+  }
+  if (values.commissionPercent > 100) {
+    throw new HttpsError("invalid-argument", "Commission cannot exceed 100 percent.");
+  }
+  const configRef = db.collection("fareConfigs").doc();
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async (tx) => {
+    tx.create(configRef, {
+      category,
+      ...values,
+      currency: "INR",
+      status: "published",
+      createdBy: adminUid,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      actorUid: adminUid,
+      action: "fare_config_published",
+      targetId: configRef.id,
+      category,
+      values,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, configId: configRef.id, category };
+});
+
+
+const ecoSubtypeIdPattern = /^[a-z][a-z0-9_]{2,49}$/;
+
+export const listEcoVehicleSubtypes = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("ecoVehicleSubtypes").orderBy("createdAt", "asc").limit(100).get();
+  return {
+    subtypes: snapshot.docs.map((doc) => {
+      const data = doc.data();
+      return {
+        id: doc.id,
+        name: typeof data.name === "string" ? data.name : doc.id,
+        seatCapacity: typeof data.seatCapacity === "number" ? data.seatCapacity : null,
+        imagePath: typeof data.imagePath === "string" ? data.imagePath : null,
+        enabled: data.enabled === true,
+        readiness: {
+          fareConfigured: data.fareConfigured === true,
+          documentProfileApproved: data.documentProfileApproved === true,
+          serviceZoneApproved: data.serviceZoneApproved === true,
+          legalReviewApproved: data.legalReviewApproved === true
+        },
+        createdAt: data.createdAt?.toMillis?.() ?? null
+      };
+    })
+  };
+});
+
+export const createEcoVehicleSubtype = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const id = requiredString(request.data?.id, "id").toLowerCase();
+  if (!ecoSubtypeIdPattern.test(id)) {
+    throw new HttpsError("invalid-argument", "Use a lowercase ID with letters, numbers and underscores.");
+  }
+  const name = requiredString(request.data?.name, "name");
+  const seatCapacity = request.data?.seatCapacity;
+  if (!Number.isInteger(seatCapacity) || seatCapacity < 1 || seatCapacity > 20) {
+    throw new HttpsError("invalid-argument", "Seat capacity must be a whole number from 1 to 20.");
+  }
+  const imagePath = typeof request.data?.imagePath === "string" ? request.data.imagePath.trim() : "";
+  if (imagePath && (!imagePath.startsWith("vehicleCatalog/eco/") || imagePath.includes("..") || imagePath.includes("\\\\"))) {
+    throw new HttpsError("invalid-argument", "Vehicle image must use the private vehicleCatalog/eco/ path.");
+  }
+  const ref = db.collection("ecoVehicleSubtypes").doc(id);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(ref);
+    if (existing.exists) throw new HttpsError("already-exists", "This vehicle type ID already exists.");
+    tx.create(ref, {
+      name,
+      seatCapacity,
+      imagePath: imagePath || null,
+      enabled: false,
+      fareConfigured: false,
+      documentProfileApproved: false,
+      serviceZoneApproved: false,
+      legalReviewApproved: false,
+      createdBy: adminUid,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      actorUid: adminUid,
+      action: "eco_vehicle_subtype_created",
+      targetId: id,
+      name,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, id, enabled: false };
+});
+
+export const setEcoVehicleSubtypeStatus = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const id = requiredString(request.data?.id, "id").toLowerCase();
+  const enabled = request.data?.enabled;
+  const reason = requiredString(request.data?.reason, "reason");
+  if (typeof enabled !== "boolean") throw new HttpsError("invalid-argument", "Enabled must be true or false.");
+  const ref = db.collection("ecoVehicleSubtypes").doc(id);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "Vehicle type was not found.");
+    if (enabled) {
+      const data = snap.data()!;
+      if (data.fareConfigured !== true || data.documentProfileApproved !== true ||
+          data.serviceZoneApproved !== true || data.legalReviewApproved !== true) {
+        throw new HttpsError("failed-precondition", "Cannot activate: fare, document profile, service zone and legal review must all be approved first.");
+      }
+    }
+    tx.update(ref, {
+      enabled,
+      statusReason: reason,
+      updatedBy: adminUid,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      actorUid: adminUid,
+      action: enabled ? "eco_vehicle_subtype_enabled" : "eco_vehicle_subtype_disabled",
+      targetId: id,
+      reason,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, id, enabled };
+});
+
+// Bootstrap helper: callable only by an already-authorized project owner.
+// Do not expose this function to the public app. Remove it after the first
+// admin claim has been assigned, or replace it with a controlled IAM process.
+export const grantAdminClaim = onCall(async (request) => {
+  if (!request.auth || request.auth.token.projectOwner !== true) {
+    throw new HttpsError("permission-denied", "Project-owner claim is required.");
+  }
+  const targetUid = requiredString(request.data?.targetUid, "targetUid");
+  const user = await getAuth().getUser(targetUid);
+  await getAuth().setCustomUserClaims(targetUid, { ...user.customClaims, admin: true });
+  await db.collection("adminAuditLogs").add({
+    actorUid: request.auth.uid,
+    action: "admin_claim_granted",
+    targetUid,
+    createdAt: FieldValue.serverTimestamp()
+  });
+  return { ok: true, targetUid };
+});
+
   requireAdmin(request);
   const snapshot = await db.collection("adminAnnouncements").orderBy("createdAt", "desc").limit(100).get();
   return { announcements: snapshot.docs.map(doc => {
