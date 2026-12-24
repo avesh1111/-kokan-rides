@@ -10,7 +10,7 @@ class DriverScheduledRidesPanel extends StatefulWidget {
   State<DriverScheduledRidesPanel> createState() => _DriverScheduledRidesPanelState();
 }
 
-class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> {
+class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> with WidgetsBindingObserver {
   final service = DriverScheduledRideService();
   final lifecycle = DriverRideLifecycleService();
   final locationService = DriverRideLocationService();
@@ -24,12 +24,29 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     rides = service.loadAssigned();
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      refresh();
+      _startPolling();
+    } else {
+      _timer?.cancel();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     locationService.dispose();
     for (final c in otpInputs.values) { c.dispose(); }
