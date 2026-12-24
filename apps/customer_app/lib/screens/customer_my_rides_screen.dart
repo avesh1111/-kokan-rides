@@ -1,0 +1,184 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import '../services/customer_ride_history_service.dart';
+import '../services/customer_ride_lifecycle_service.dart';
+import '../services/customer_ride_tracking_service.dart';
+
+const _green = Color(0xFF079957);
+
+class CustomerMyRidesScreen extends StatefulWidget {
+  const CustomerMyRidesScreen({super.key});
+  @override
+  State<CustomerMyRidesScreen> createState() => _CustomerMyRidesScreenState();
+}
+
+class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> {
+  final _history = CustomerRideHistoryService();
+  late Future<List<CustomerRideRecord>> _rides;
+  String? _selectedRideId;
+  RideStartCode? _startCode;
+  bool _codeBusy = false;
+
+  @override
+  void initState() { super.initState(); _rides = _history.loadMyRides(); }
+  void _refresh() => setState(() { _rides = _history.loadMyRides(); _startCode = null; });
+
+  Future<void> _showStartCode(CustomerRideRecord ride) async {
+    setState(() => _codeBusy = true);
+    try {
+      final code = await CustomerRideLifecycleService().generateStartCode(ride.id);
+      if (!mounted) return;
+      setState(() { _startCode = code; _selectedRideId = ride.id; });
+      showDialog<void>(context: context, builder: (context) => AlertDialog(
+        title: const Text('Your ride start code'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Show this 6-digit code to your Kokan Rides driver when you are ready to start.'),
+          const SizedBox(height: 16),
+          SelectableText(code.otp, style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 7, color: _green)),
+          const SizedBox(height: 8),
+          const Text('Valid for 10 minutes. Do not share it before you meet your driver.', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: Colors.black54)),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+      ));
+    } catch (error) {
+      if (mounted) _message('Start code unavailable: $error');
+    } finally { if (mounted) setState(() => _codeBusy = false); }
+  }
+
+  void _message(String value) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('My Rides', style: TextStyle(fontWeight: FontWeight.w800)), actions: [IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh), tooltip: 'Refresh rides')]),
+    body: FutureBuilder<List<CustomerRideRecord>>(
+      future: _rides,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.cloud_off, size: 38), const SizedBox(height: 10), Text('Could not load your rides. ${snapshot.error}', textAlign: TextAlign.center), const SizedBox(height: 12), FilledButton(onPressed: _refresh, child: const Text('Retry'))])));
+        final rides = snapshot.data ?? const [];
+        if (rides.isEmpty) return const Center(child: Padding(padding: EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.directions_car_outlined, size: 48, color: _green), SizedBox(height: 12), Text('Your rides will appear here.', style: TextStyle(fontWeight: FontWeight.w700)), SizedBox(height: 4), Text('You have not booked a ride yet.', style: TextStyle(color: Colors.black54))])));
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          for (final ride in rides) _RideCard(
+            ride: ride,
+            codeBusy: _codeBusy && _selectedRideId == ride.id,
+            onStartCode: ride.status == 'driver_accepted' ? () => _showStartCode(ride) : null,
+            onTrack: ride.driverAssigned && !['completed', 'cancelled'].contains(ride.status) ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => CustomerActiveRideTrackingScreen(ride: ride))) : null,
+          ),
+        ]);
+      },
+    ),
+  );
+}
+
+class _RideCard extends StatelessWidget {
+  const _RideCard({required this.ride, this.onStartCode, this.onTrack, this.codeBusy = false});
+  final CustomerRideRecord ride;
+  final VoidCallback? onStartCode, onTrack;
+  final bool codeBusy;
+
+  @override
+  Widget build(BuildContext context) {
+    final fare = ride.finalFare ?? ride.quotedFare;
+    final active = ['driver_assigned', 'driver_accepted', 'in_progress'].contains(ride.status);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE2EAE4))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [Expanded(child: Text('${ride.category.toUpperCase()} · ${ride.bookingType == 'scheduled' ? 'Scheduled' : 'Ride Now'}', style: const TextStyle(fontWeight: FontWeight.w800))), _StatusPill(status: ride.status)]),
+        const SizedBox(height: 10),
+        Text('Pickup: ${ride.pickup}', style: const TextStyle(fontSize: 12)),
+        Text('Drop: ${ride.drop}', style: const TextStyle(fontSize: 12)),
+        const SizedBox(height: 8),
+        if (ride.scheduledAt != null) Text('Pickup time: ${ride.scheduledAt!.toLocal()}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+        if (fare != null) Text('Fare: ₹${fare.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w800, color: _green)),
+        Text('Payment: ${ride.paymentStatus} ${ride.paymentMethod == null ? '' : '· ${ride.paymentMethod!.toUpperCase()}'}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+        if (active) ...[
+          const SizedBox(height: 10),
+          if (onTrack != null) SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: onTrack, icon: const Icon(Icons.location_on_outlined), label: const Text('Track your ride'))),
+          if (onStartCode != null) SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: codeBusy ? null : onStartCode, icon: const Icon(Icons.lock_clock), label: Text(codeBusy ? 'Generating code…' : 'Show ride start OTP'))),
+        ],
+        const SizedBox(height: 4),
+        Text('Ride ID: ${ride.id}', style: const TextStyle(fontSize: 9, color: Colors.black38)),
+      ]),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.status});
+  final String status;
+  @override
+  Widget build(BuildContext context) => Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5), decoration: BoxDecoration(color: const Color(0xFFEAF7EF), borderRadius: BorderRadius.circular(20)), child: Text(status.replaceAll('_', ' ').toUpperCase(), style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Color(0xFF246344))));
+}
+
+class CustomerActiveRideTrackingScreen extends StatefulWidget {
+  const CustomerActiveRideTrackingScreen({super.key, required this.ride});
+  final CustomerRideRecord ride;
+  @override
+  State<CustomerActiveRideTrackingScreen> createState() => _CustomerActiveRideTrackingScreenState();
+}
+
+class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTrackingScreen> {
+  final _service = CustomerRideTrackingService();
+  RideTrackingSnapshot? _snapshot;
+  String? _error;
+  bool _loading = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _load());
+  }
+
+  @override
+  void dispose() { _timer?.cancel(); super.dispose(); }
+
+  Future<void> _load() async {
+    if (_loading) return;
+    _loading = true;
+    try {
+      final result = await _service.getSnapshot(widget.ride.id);
+      if (mounted) setState(() { _snapshot = result; _error = null; });
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally { _loading = false; }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final point = _snapshot;
+    final fresh = point?.updatedAt != null && DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(point!.updatedAt!)).inMinutes <= 2;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Track your ride'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: const Color(0xFF111D19), borderRadius: BorderRadius.circular(18)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('KOKAN RIDES · LIVE STATUS', style: TextStyle(color: Color(0xFF8DE6B8), fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
+          const SizedBox(height: 8),
+          Text((point?.status ?? widget.ride.status).replaceAll('_', ' ').toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 6),
+          const Text('Location refreshes every 15 seconds while this screen is open.', style: TextStyle(color: Colors.white70, fontSize: 11)),
+        ])),
+        const SizedBox(height: 14),
+        Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFFE2EAE4))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Driver location', style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          if (point?.hasLocation == true) ...[
+            Text('Latitude: ${point!.latitude!.toStringAsFixed(6)}'),
+            Text('Longitude: ${point.longitude!.toStringAsFixed(6)}'),
+            const SizedBox(height: 6),
+            Text(fresh ? 'Location updated recently' : 'Last location may be outdated', style: TextStyle(fontSize: 11, color: fresh ? _green : Colors.deepOrange, fontWeight: FontWeight.w700)),
+            if (point.updatedAt != null) Text('Updated: ${DateTime.fromMillisecondsSinceEpoch(point.updatedAt!).toLocal()}', style: const TextStyle(fontSize: 10, color: Colors.black54)),
+          ] else const Text('Driver location has not been shared yet.', style: TextStyle(color: Colors.black54)),
+          if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 10)),
+          const SizedBox(height: 8),
+          const Text('Map marker view will be enabled when continuous driver GPS updates are connected.', style: TextStyle(fontSize: 10, color: Colors.black45)),
+        ])),
+        const SizedBox(height: 12),
+        Text('Pickup: ${widget.ride.pickup}'),
+        Text('Drop: ${widget.ride.drop}'),
+      ]),
+    );
+  }
+}
