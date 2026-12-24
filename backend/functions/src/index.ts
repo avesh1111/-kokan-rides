@@ -1060,7 +1060,7 @@ export const getMyDriverEarningsStatement = onCall(async (request) => {
 export const listDriverEarningsAdmin = onCall(async (request) => {
   requireAdmin(request);
   const snapshot = await db.collection("driverEarnings").orderBy("createdAt", "desc").limit(200).get();
-  return { earnings: snapshot.docs.map(doc => { const d = doc.data(); return { rideId: d.rideId, driverUid: d.driverUid, grossFare: d.grossFare, commissionPercent: d.commissionPercent, platformFee: d.platformFee, driverGrossEarning: d.driverGrossEarning, paymentMethod: d.paymentMethod, paymentStatus: d.paymentStatus, payoutStatus: d.payoutStatus, payoutReference: d.payoutReference ?? null, createdAt: d.createdAt?.toMillis?.() ?? null }; }) };
+  return { earnings: snapshot.docs.map(doc => { const d = doc.data(); return { rideId: d.rideId, driverUid: d.driverUid, grossFare: d.grossFare, commissionPercent: d.commissionPercent, platformFee: d.platformFee, driverGrossEarning: d.driverGrossEarning, paymentMethod: d.paymentMethod, paymentStatus: d.paymentStatus, payoutStatus: d.payoutStatus, payoutReference: d.payoutReference ?? null, payoutPreparedBy: d.payoutPreparedBy ?? null, payoutApprovedBy: d.payoutApprovedBy ?? null, createdAt: d.createdAt?.toMillis?.() ?? null }; }) };
 });
 
 export const getDriverSettlementSummaryAdmin = onCall(async (request) => {
