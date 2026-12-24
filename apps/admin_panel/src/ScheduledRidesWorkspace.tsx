@@ -7,6 +7,7 @@ type Point = { latitude: number | null; longitude: number | null; placeName: str
 type ScheduledRide = {
   id: string; category: string; pickup: Point; drop: Point; scheduledAt: number | null;
   status: string; driverUid: string | null; quotedFare: number | null;
+  assignedAt: number | null; driverRespondedAt: number | null; driverResponseReason: string | null;
 };
 type ListResult = { rides: ScheduledRide[] };
 
@@ -99,15 +100,18 @@ export default function ScheduledRidesWorkspace() {
           <div><small>Driver UID</small><b>{current.driverUid ?? 'Not assigned'}</b></div>
           <div><small>Pickup</small><b>{placeLabel(current.pickup)}</b></div>
           <div><small>Drop</small><b>{placeLabel(current.drop)}</b></div>
+          <div><small>Assignment sent</small><b>{current.assignedAt ? new Date(current.assignedAt).toLocaleString() : '—'}</b></div>
+          <div><small>Driver response</small><b>{current.driverRespondedAt ? new Date(current.driverRespondedAt).toLocaleString() : (current.status === 'driver_assigned' ? 'Awaiting driver' : '—')}</b></div>
+          {current.driverResponseReason && <div><small>Driver note</small><b>{current.driverResponseReason}</b></div>}
         </div>
         <div style={{ marginTop: 22, borderTop: '1px solid var(--border, #e5ece7)', paddingTop: 18 }}>
           <h3><UserCheck size={17} style={{ verticalAlign: 'middle', marginRight: 7 }}/>Assign approved driver</h3>
-          <p style={{ fontSize: 12, color: 'var(--muted, #68756e)' }}>Enter Driver UID from Driver Management. Backend checks approval, active status and vehicle category.</p>
+          <p style={{ fontSize: 12, color: 'var(--muted, #68756e)' }}>Enter Driver UID from Driver Management. Backend checks approval, active status, vehicle category and schedule conflicts. An unaccepted assignment can be reassigned manually.</p>
           <label style={{ display: 'grid', gap: 5, fontSize: 12, marginTop: 12 }}>Driver UID<input value={driverUid} onChange={e => setDriverUid(e.target.value)} placeholder="Driver Firebase UID" /></label>
-          <label style={{ display: 'grid', gap: 5, fontSize: 12, marginTop: 12 }}>Assignment reason<input value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. Driver confirmed availability by phone" /></label>
-          <button className="primary-button" disabled={busy || current.status === 'driver_assigned'} onClick={() => void assign()} style={{ marginTop: 14, padding: '11px 16px', border: 0, borderRadius: 8, background: '#079957', color: 'white', fontWeight: 700 }}>{busy ? 'Assigning…' : 'Assign driver'}</button>
+          <label style={{ display: 'grid', gap: 5, fontSize: 12, marginTop: 12 }}>Assignment reason<input value={reason} onChange={e => setReason(e.target.value)} placeholder={current.status === "driver_assigned" ? "Reason for reassignment / follow-up" : "e.g. Driver confirmed availability by phone"} /></label>
+          <button className="primary-button" disabled={busy || !['scheduled', 'driver_assigned'].includes(current.status)} onClick={() => void assign()} style={{ marginTop: 14, padding: '11px 16px', border: 0, borderRadius: 8, background: '#079957', color: 'white', fontWeight: 700 }}>{busy ? 'Assigning…' : current.status === 'driver_assigned' ? 'Reassign driver' : 'Assign driver'}</button>
         </div>
-        <p style={{ marginTop: 18, padding: 12, borderRadius: 9, background: '#fff7e8', color: '#795b20', fontSize: 12 }}>Assignment currently records the driver UID and status only. It does not notify the driver, obtain driver acceptance, or reserve availability; do not treat it as a confirmed driver commitment.</p>
+        <p style={{ marginTop: 18, padding: 12, borderRadius: 9, background: '#fff7e8', color: '#795b20', fontSize: 12 }}>A driver assignment sends an in-app notification and attempts a push alert. The ride is not confirmed until the driver accepts. If the driver has not responded, an administrator can reassign it; no automatic expiry timer is active.</p>
       </div>}
     </div>
   </section>;
