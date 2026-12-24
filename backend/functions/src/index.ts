@@ -950,6 +950,8 @@ export const listDriverManagement = onCall(async (request) => {
         vehicleModel: typeof data.vehicleModel === "string" ? data.vehicleModel : "",
         reviewStatus: typeof data.reviewStatus === "string" ? data.reviewStatus : "pending",
         accountStatus: typeof data.accountStatus === "string" ? data.accountStatus : "active",
+        averageRating: typeof data.averageRating === "number" ? data.averageRating : null,
+        ratingCount: Number.isInteger(data.ratingCount) ? data.ratingCount : 0,
         updatedAt: data.updatedAt?.toMillis?.() ?? null
       };
     })
