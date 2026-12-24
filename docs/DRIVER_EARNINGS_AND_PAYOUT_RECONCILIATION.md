@@ -69,3 +69,12 @@ Source committed on `phase-1-admin-ui`. No build, static analysis, automated tes
 - Broadcasts are in-app only. SMS, email and push delivery are not implemented by this workspace.
 - The 450-recipient cap is deliberate to keep each Firestore batch below its write limit. Larger audiences require repeat sends or a paginated background broadcast worker before launch.
 - Admin must review audience and message carefully; there is no recall or edit-after-send feature.
+
+
+## Notification templates and scheduled announcements
+- Admin workspace includes reusable starter templates for maintenance, safety reminders and service-restored notices. Templates populate editable text; they do not send automatically.
+- Admin may send immediately or schedule an in-app announcement up to 90 days ahead.
+- A backend scheduler checks queued announcements every five minutes and processes up to ten due announcements per run.
+- Each announcement dispatch processes at most 450 matching user accounts in one Firestore batch. Larger audiences are flagged as truncated and need a future paginated worker before production.
+- Announcement status and recipient count are stored for admin history. Failed dispatches are marked failed for review; automatic retry and cancellation/edit controls are not implemented.
+- Scheduler and Firestore composite index require deployment before scheduled delivery can operate. This feature has not been deployed or runtime-tested.
