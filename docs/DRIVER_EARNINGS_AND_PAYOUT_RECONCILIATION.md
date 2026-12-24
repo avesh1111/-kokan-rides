@@ -7,6 +7,8 @@
 - Gross fare, commission percentage, platform fee and driver earning are stored as a calculation snapshot.
 - Driver earnings are calculated as gross fare less the configured commission percentage.
 - Driver app can view the latest 100 earning records and totals: recorded, marked paid and pending.
+- Driver earnings statement callable returns weekly (last 7 days) and monthly (last 30 days) summaries plus up to the latest 500 ledger rows.
+- Driver can export those available rows as a CSV file using the device share sheet. This is a convenience statement, not a tax invoice or audited settlement certificate.
 - Admin can view latest 200 earning records.
 
 ## Admin reconciliation
@@ -25,7 +27,7 @@
 - No driver bank account/UPI onboarding or encrypted payout destination vault yet.
 - Current completion callable supports scheduled rides only. Ride Now dispatch and completion are not production-ready.
 - Old rides completed before ledger creation have no automatic earning row and need a controlled migration/reconciliation if historical totals are required.
-- Latest-100/200 screens are bounded lists, not complete accounting statements.
+- Latest-100/200 screens and latest-500 CSV statements are bounded lists, not complete accounting statements or lifetime totals.
 
 ## Safety and accounting
 - No payout should be initiated from this UI; it is an admin reconciliation record only.
