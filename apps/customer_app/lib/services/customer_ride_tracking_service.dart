@@ -12,10 +12,32 @@ class RideTrackingSnapshot {
   bool get hasLocation => latitude != null && longitude != null;
 }
 
+
+class CustomerRideDriverDetails {
+  const CustomerRideDriverDetails({required this.name, this.phone, this.vehicleNumber, this.vehicleModel, this.category});
+  final String name;
+  final String? phone;
+  final String? vehicleNumber;
+  final String? vehicleModel;
+  final String? category;
+}
+
 class CustomerRideTrackingService {
   CustomerRideTrackingService({FirebaseFunctions? functions})
       : _functions = functions ?? FirebaseFunctions.instance;
   final FirebaseFunctions _functions;
+
+  Future<CustomerRideDriverDetails> getDriverDetails(String rideId) async {
+    final result = await _functions.httpsCallable('getCustomerRideDriverDetails').call<Map<String, dynamic>>({'rideId': rideId});
+    final data = result.data;
+    return CustomerRideDriverDetails(
+      name: data['name'] as String? ?? 'Kokan Rides Driver',
+      phone: data['phone'] as String?,
+      vehicleNumber: data['vehicleNumber'] as String?,
+      vehicleModel: data['vehicleModel'] as String?,
+      category: data['category'] as String?,
+    );
+  }
 
   Future<RideTrackingSnapshot> getSnapshot(String rideId) async {
     final result = await _functions.httpsCallable('getCustomerRideTracking').call<Map<String, dynamic>>({'rideId': rideId});
