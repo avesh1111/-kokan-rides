@@ -1020,6 +1020,23 @@ export const listMyDriverEarnings = onCall(async (request) => {
   return { earnings, totals: { recorded: Math.round(total * 100) / 100, paid: Math.round(paid * 100) / 100, pending: Math.round((total - paid) * 100) / 100 } };
 });
 
+export const listMyDriverPayoutHistory = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const snapshot = await db.collection("driverEarnings").where("driverUid", "==", request.auth.uid)
+    .where("payoutStatus", "==", "paid").orderBy("paidAt", "desc").limit(100).get();
+  return { payouts: snapshot.docs.map(doc => {
+    const d = doc.data();
+    return {
+      rideId: String(d.rideId ?? doc.id),
+      amount: Number(d.driverGrossEarning ?? 0),
+      payoutReference: d.payoutReference ?? null,
+      paidAt: asMillis(d.paidAt),
+      paymentMethod: String(d.paymentMethod ?? "unknown"),
+      approvedBy: d.payoutApprovedBy ?? null
+    };
+  }) };
+});
+
 export const getMyDriverEarningsStatement = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const uid = request.auth.uid;
@@ -1110,10 +1127,12 @@ export const updateDriverEarningAdmin = onCall(async (request) => {
   const auditRef = db.collection("adminAuditLogs").doc();
   const referenceKey = payoutReference ? encodeURIComponent(payoutReference.toLowerCase()) : "";
   const referenceRef = referenceKey ? db.collection("payoutReferenceClaims").doc(referenceKey) : null;
+  let notifyDriverUid = "";
   await db.runTransaction(async tx => {
     const earningSnap = await tx.get(earningRef);
     if (!earningSnap.exists) throw new HttpsError("not-found", "Earning record not found.");
     const earning = earningSnap.data()!;
+    notifyDriverUid = String(earning.driverUid ?? "");
     if (earning.payoutStatus === "paid") throw new HttpsError("failed-precondition", "A paid payout is locked and cannot be paid again or reset.");
     if (payoutStatus === "paid") {
       if (earning.payoutStatus !== "ready") throw new HttpsError("failed-precondition", "Payout must first be prepared as ready by an admin.");
@@ -1132,6 +1151,9 @@ export const updateDriverEarningAdmin = onCall(async (request) => {
     tx.update(rideRef, { paymentStatus: paymentStatus === "confirmed" ? "paid" : paymentStatus, updatedAt: FieldValue.serverTimestamp() });
     tx.create(auditRef, { actorUid: adminUid, action: "driver_earning_updated", rideId, driverUid: earning.driverUid, paymentStatus, payoutStatus, payoutReference: payoutReference || null, note, createdAt: FieldValue.serverTimestamp() });
   });
+  if (payoutStatus === "paid" && notifyDriverUid) {
+    await sendUserPush(notifyDriverUid, "Kokan Rides payout completed", "Your driver payout has been marked paid. Check payout history for the reference.", { type: "driver_payout_paid", rideId });
+  }
   return { ok: true, rideId, paymentStatus, payoutStatus };
 });
 export const updateMyActiveRideLocation = onCall(async (request) => {
