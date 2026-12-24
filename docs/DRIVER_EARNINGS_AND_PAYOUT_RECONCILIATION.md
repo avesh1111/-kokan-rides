@@ -1,0 +1,44 @@
+# Driver Earnings and Payout Reconciliation
+
+## Earnings ledger
+- A fare quote snapshots the commission percentage from the published fare configuration.
+- Ride booking stores that commission percentage inside the immutable fare snapshot.
+- When the current scheduled-ride completion flow marks a ride completed, a `driverEarnings/{rideId}` record is created in the same Firestore transaction.
+- Gross fare, commission percentage, platform fee and driver earning are stored as a calculation snapshot.
+- Driver earnings are calculated as gross fare less the configured commission percentage.
+- Driver app can view the latest 100 earning records and totals: recorded, marked paid and pending.
+- Admin can view latest 200 earning records.
+
+## Admin reconciliation
+- Admin confirms customer cash/UPI collection as confirmed, pending or disputed.
+- Admin can set payout state: not ready, ready, on hold or paid.
+- Marking payout paid requires customer payment status confirmed and a payout reference.
+- Every admin update is written to `adminAuditLogs`.
+- Driver-facing totals are derived from recorded earning rows, not a bank balance.
+
+## Critical limitations
+- No payment gateway or bank/UPI payout API is connected.
+- Driver selects cash/UPI in the current trip completion UI; this is not proof that customer paid.
+- Admin must verify cash/UPI collection manually before confirming it.
+- Admin manually transfers driver funds outside the app and records the transaction reference.
+- Commission percentage is copied from the fare configuration at quote time. The current launch business model (commission vs subscription/pass) is not finally approved; do not publish a driver commission until business/legal review and explicit owner approval.
+- No driver bank account/UPI onboarding or encrypted payout destination vault yet.
+- Current completion callable supports scheduled rides only. Ride Now dispatch and completion are not production-ready.
+- Old rides completed before ledger creation have no automatic earning row and need a controlled migration/reconciliation if historical totals are required.
+- Latest-100/200 screens are bounded lists, not complete accounting statements.
+
+## Safety and accounting
+- No payout should be initiated from this UI; it is an admin reconciliation record only.
+- Before launch, add maker-checker approval for payouts, immutable accounting journal entries, reconciliation reports, duplicate-payment controls and a tested payment provider integration.
+- Review applicable tax, invoicing, aggregator and driver settlement requirements with a qualified professional.
+
+## Commits
+- Earnings ledger and callables: `a9f651b603c69407b1270879c723854ef0a58d2a`
+- Admin earnings workspace: `e535b8227b727631ae6a628fc2bdb73679d50426`
+- Admin navigation: `c7fdf87ace8b8049a77616f25f5c8c5537ecf720`
+- Driver earnings panel: `3f8bcbdd71de6bc66d247faa1ab6cdedbf3ea14b`
+- Driver home integration: `82ed746ef7eec4f5e08ebb6321f8a3b2fd2a728a`
+- Firestore index: `48479611f8027b93b51fa39ee2acb9d32f0d15a1`
+
+## Verification
+Source committed on `phase-1-admin-ui`. No build, static analysis, automated tests, Firestore index deployment or Cloud Functions deployment has been run.
