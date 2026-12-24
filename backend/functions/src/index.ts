@@ -1461,17 +1461,24 @@ export const getCustomerRideTracking = onCall(async (request) => {
   if (ride.customerUid !== request.auth.uid) {
     throw new HttpsError("permission-denied", "You can only view your own ride.");
   }
+  const status = typeof ride.status === "string" ? ride.status : "unknown";
+  // Only expose a driver's GPS point during an active trip. Never return a
+  // stale location from a completed, cancelled, rejected, or expired ride.
   const location = ride.driverLocation;
-  const validLocation = location && typeof location.latitude === "number" &&
-    typeof location.longitude === "number" && location.updatedAt;
+  const validLocation = status === "in_progress" && location &&
+    typeof location.latitude === "number" && Number.isFinite(location.latitude) &&
+    location.latitude >= -90 && location.latitude <= 90 &&
+    typeof location.longitude === "number" && Number.isFinite(location.longitude) &&
+    location.longitude >= -180 && location.longitude <= 180 &&
+    location.updatedAt;
   return {
     rideId,
-    status: typeof ride.status === "string" ? ride.status : "unknown",
+    status,
     driverUid: typeof ride.driverUid === "string" ? ride.driverUid : null,
     driverLocation: validLocation ? {
       latitude: location.latitude,
       longitude: location.longitude,
-      accuracy: typeof location.accuracy === "number" ? location.accuracy : null,
+      accuracy: typeof location.accuracy === "number" && Number.isFinite(location.accuracy) ? location.accuracy : null,
       updatedAt: asMillis(location.updatedAt)
     } : null
   };
