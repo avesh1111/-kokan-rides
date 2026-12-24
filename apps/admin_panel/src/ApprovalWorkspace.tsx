@@ -10,7 +10,7 @@ type Application = {
 };
 type ListResponse = { applications: Application[] };
 type DecisionResponse = { ok: boolean; driverUid: string; decision: string };
-type DocumentKey = 'aadhaar' | 'drivingLicense' | 'vehicleRc' | 'vehiclePhoto';
+type DocumentKey = 'aadhaar' | 'drivingLicense' | 'vehicleRc' | 'vehiclePhoto' | 'profilePhoto';
 type ReviewLinks = { links: Record<DocumentKey, { url: string; contentType: string }>; expiresAt: number };
 
 export default function ApprovalWorkspace() {
@@ -144,6 +144,7 @@ export default function ApprovalWorkspace() {
             ['drivingLicense', 'Driving Licence'],
             ['vehicleRc', 'Vehicle RC'],
             ['vehiclePhoto', 'Vehicle Photo'],
+            ['profilePhoto', 'Driver Profile Photo'],
           ] as [DocumentKey, string][]).map(([key, label]) => {
             const doc = documentLinks.links[key];
             return <article className="secure-document" key={key}>
