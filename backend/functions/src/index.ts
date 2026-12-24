@@ -613,6 +613,44 @@ export const respondToScheduledRideAssignment = onCall(async (request) => {
 
 
 
+export const listMyRideBookings = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const snapshot = await db.collection("rides")
+    .where("customerUid", "==", request.auth.uid)
+    .orderBy("createdAt", "desc")
+    .limit(50)
+    .get();
+  return {
+    rides: snapshot.docs.map((doc) => {
+      const data = doc.data();
+      const point = (value: unknown) => {
+        if (!value || typeof value !== "object") return null;
+        const p = value as Record<string, unknown>;
+        return {
+          latitude: typeof p.latitude === "number" ? p.latitude : null,
+          longitude: typeof p.longitude === "number" ? p.longitude : null,
+          placeName: typeof p.placeName === "string" ? p.placeName : null
+        };
+      };
+      return {
+        id: doc.id,
+        category: typeof data.category === "string" ? data.category : "",
+        bookingType: typeof data.bookingType === "string" ? data.bookingType : "now",
+        pickup: point(data.pickup),
+        drop: point(data.drop),
+        status: typeof data.status === "string" ? data.status : "unknown",
+        scheduledAt: asMillis(data.scheduledAt) || null,
+        createdAt: asMillis(data.createdAt) || null,
+        quotedFare: typeof data.fareSnapshot?.quotedFare === "number" ? data.fareSnapshot.quotedFare : null,
+        finalFare: typeof data.finalFare === "number" ? data.finalFare : null,
+        paymentStatus: typeof data.paymentStatus === "string" ? data.paymentStatus : "pending",
+        paymentMethod: typeof data.paymentMethod === "string" ? data.paymentMethod : null,
+        driverAssigned: typeof data.driverUid === "string" && data.driverUid.length > 0
+      };
+    })
+  };
+});
+
 export const getMyRideStartOtp = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const rideId = requiredString(request.data?.rideId, "rideId");
