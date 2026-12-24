@@ -181,7 +181,7 @@ class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTra
                           const Text('YOUR DRIVER', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1, color: _green)),
                           const SizedBox(height: 10),
                           Row(children: [
-                            const CircleAvatar(radius: 24, backgroundColor: Color(0xFFEAF7EF), child: Icon(Icons.person, color: _green, size: 27)),
+                            CircleAvatar(radius: 27, backgroundColor: const Color(0xFFEAF7EF), backgroundImage: driver?.profilePhotoUrl != null ? NetworkImage(driver!.profilePhotoUrl!) : null, child: driver?.profilePhotoUrl == null ? const Icon(Icons.person, color: _green, size: 27) : null),
                             const SizedBox(width: 12),
                             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(driver?.name ?? 'Kokan Rides Driver', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
