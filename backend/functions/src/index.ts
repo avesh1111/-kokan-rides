@@ -369,7 +369,7 @@ export const setDriverAvailability = onCall(async (request) => {
 
     const currentSessionId = presenceSnap.get("activeSessionId") as string | undefined;
     const wasOnline = presenceSnap.get("online") === true;
-    if (online && !wasOnline) {
+    if (online && (!wasOnline || !currentSessionId)) {
       tx.create(newSessionRef, {
         driverUid, startedAt: now, endedAt: null, durationSeconds: null, status: "open",
         createdAt: now
