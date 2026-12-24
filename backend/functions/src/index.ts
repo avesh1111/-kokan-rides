@@ -1043,9 +1043,9 @@ export const sendAdminAnnouncement = onCall(async (request) => {
   const audience = request.data?.audience;
   if (title.length > 90 || body.length > 1000) throw new HttpsError("invalid-argument", "Title or message is too long.");
   if (!["all", "drivers", "customers"].includes(audience)) throw new HttpsError("invalid-argument", "Choose a valid audience.");
-  let query: FirebaseFirestore.Query = db.collection("users");
-  if (audience !== "all") query = query.where("role", "==", audience === "drivers" ? "driver" : "customer");
-  const recipients = await query.limit(450).get();
+  const recipients = audience === "all"
+    ? await db.collection("users").limit(450).get()
+    : await db.collection("users").where("role", "==", audience === "drivers" ? "driver" : "customer").limit(450).get();
   if (recipients.empty) return { ok: true, sent: 0, audience, truncated: false };
   const batch = db.batch();
   const announcementId = db.collection("adminAnnouncements").doc().id;
