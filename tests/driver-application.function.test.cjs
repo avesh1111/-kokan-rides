@@ -41,6 +41,7 @@ async function uploadRequiredSet(user, suffix) {
   docs.drivingLicense = await uploadObject(user.token, user.uid, "drivingLicense", `${suffix}2`, "image/jpeg");
   docs.vehicleRc = await uploadObject(user.token, user.uid, "vehicleRc", `${suffix}3`, "image/png");
   docs.vehiclePhoto = await uploadObject(user.token, user.uid, "vehiclePhoto", `${suffix}4`, "image/jpeg");
+  docs.profilePhoto = await uploadObject(user.token, user.uid, "profilePhoto", `${suffix}5`, "image/jpeg");
   return docs;
 }
 
