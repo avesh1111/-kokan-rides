@@ -51,6 +51,32 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> {
     } finally { if (mounted) setState(() => busy.remove(ride.id)); }
   }
 
+  Future<void> cancelRide(DriverScheduledRide ride) async {
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Cancel assigned ride?'),
+      content: TextField(controller: controller, maxLength: 500, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Reason for cancellation')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Go back')),
+        FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Confirm')),
+      ],
+    ));
+    controller.dispose();
+    if (reason == null) return;
+    if (reason.length < 3) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a cancellation reason.'))); return; }
+    if (busy.contains(ride.id)) return;
+    setState(() => busy.add(ride.id));
+    try {
+      _stopLocationSharing(ride.id);
+      await lifecycle.cancelRide(ride.id, reason);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ride cancelled. Admin review may follow.')));
+      refresh();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not cancel ride: $error')));
+    } finally { if (mounted) setState(() => busy.remove(ride.id)); }
+  }
+
   Future<void> startRide(DriverScheduledRide ride) async {
     final otp = otpInputs[ride.id]?.text.trim() ?? '';
     if (!RegExp(r'^\\d{6}
@@ -78,6 +104,12 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> {
             Text('Pickup: ${ride.pickup}', style: const TextStyle(fontSize: 12)),
             Text('Drop: ${ride.drop}', style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 12),
+            if (['driver_assigned', 'driver_accepted'].contains(ride.status))
+              SizedBox(width: double.infinity, child: TextButton.icon(
+                onPressed: busy.contains(ride.id) ? null : () => cancelRide(ride),
+                icon: const Icon(Icons.cancel_outlined, color: Colors.red),
+                label: const Text('Cancel assigned ride', style: TextStyle(color: Colors.red)),
+              )),
             if (ride.status == 'driver_assigned') Row(children: [
               Expanded(child: OutlinedButton(onPressed: busy.contains(ride.id) ? null : () => respond(ride, false), child: const Text('Decline'))),
               const SizedBox(width: 10),
