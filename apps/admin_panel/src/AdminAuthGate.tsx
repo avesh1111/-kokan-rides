@@ -34,7 +34,7 @@ export default function AdminAuthGate({ children }: { children: ReactNode }) {
           setMessage('This account does not have Kokan Rides administrator access.');
         }
       } catch {
-        await signOut(auth);
+        await signOut(firebaseAuth);
         setState('denied');
         setMessage('Administrator access could not be verified. Please sign in again.');
       }
