@@ -60,3 +60,12 @@ Source committed on `phase-1-admin-ui`. No build, static analysis, automated tes
 - Customer app has a notification entry point in the app bar; driver app has a notification centre panel.
 - These lifecycle records are currently in-app only. Push delivery is still explicitly best-effort for payout completion; ride lifecycle events are not all wired to FCM. No unread badge, bulk mark-read, pagination or notification retention policy is implemented.
 - Ride Now driver dispatch and lifecycle are not production-ready, so this event list reflects the existing backend flows and not a completed real-time dispatch system.
+
+
+## Admin announcement management
+- Admin can send a title and message to all accounts, drivers only or customers only.
+- Announcement delivery creates private in-app notification records for up to 450 matching users per send and writes an announcement record plus an admin audit record.
+- Admin can view the latest 100 announcement records and recipient counts.
+- Broadcasts are in-app only. SMS, email and push delivery are not implemented by this workspace.
+- The 450-recipient cap is deliberate to keep each Firestore batch below its write limit. Larger audiences require repeat sends or a paginated background broadcast worker before launch.
+- Admin must review audience and message carefully; there is no recall or edit-after-send feature.
