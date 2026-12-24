@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
-import { BadgeCheck, Ban, RefreshCw, Search, ShieldCheck, UserRound } from 'lucide-react';
+import { BadgeCheck, Ban, RefreshCw, Search, ShieldCheck, UserRound, Star } from 'lucide-react';
 import { functions } from './firebase';
 
 type Driver = {
@@ -8,6 +8,7 @@ type Driver = {
   vehicleModel: string; reviewStatus: string; accountStatus: string; averageRating: number | null; ratingCount: number; updatedAt: number | null;
 };
 type ListResult = { drivers: Driver[] };
+type Review = { id: string; rideId: string; rating: number; comment: string; createdAt: number | null };
 
 export default function DriverManagementWorkspace() {
   const [drivers, setDrivers] = useState<Driver[]>([]);
@@ -19,6 +20,8 @@ export default function DriverManagementWorkspace() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
 
   const load = useCallback(async () => {
     if (!functions) return;
@@ -35,6 +38,18 @@ export default function DriverManagementWorkspace() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!functions || !selected) { setReviews([]); return; }
+    let cancelled = false;
+    setReviewsLoading(true);
+    const call = httpsCallable<{driverUid:string}, {reviews:Review[]}>(functions, 'listDriverCustomerReviews');
+    call({ driverUid: selected })
+      .then(result => { if (!cancelled) setReviews(result.data.reviews); })
+      .catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : 'Customer reviews could not be loaded.'); })
+      .finally(() => { if (!cancelled) setReviewsLoading(false); });
+    return () => { cancelled = true; };
+  }, [selected]);
 
   const current = drivers.find(d => d.id === selected);
   const visible = useMemo(() => drivers.filter(d => {
@@ -113,6 +128,14 @@ export default function DriverManagementWorkspace() {
           <div><small>Completed ride reviews</small><b>{current.ratingCount}</b></div>
           <div><small>Last updated</small><b>{current.updatedAt ? new Date(current.updatedAt).toLocaleString() : '—'}</b></div>
         </div>
+        <div className="document-heading"><h3>Customer feedback</h3><small>Latest 50 reviews</small></div>
+        {reviewsLoading ? <p className="empty">Loading customer feedback…</p> : reviews.length === 0
+          ? <p className="empty">No customer reviews yet.</p>
+          : <div className="driver-review-list">{reviews.map(review => <article className="driver-review" key={review.id}>
+              <div className="driver-review-top"><span><Star size={13} fill="currentColor"/> {review.rating} / 5</span><small>{review.createdAt ? new Date(review.createdAt).toLocaleString() : 'Date unavailable'}</small></div>
+              <p>{review.comment || 'No written comment.'}</p>
+              <small>Ride: {review.rideId}</small>
+            </article>)}</div>}
         {current.reviewStatus==='approved' ? <>
           <label className="review-note">Reason for status change<textarea value={reason} onChange={e=>setReason(e.target.value)} maxLength={500} placeholder="Reason is required for audit trail."/></label>
           <div className="review-actions">
