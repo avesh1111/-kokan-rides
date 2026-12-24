@@ -452,9 +452,9 @@ export const listDriverPerformanceAdmin = onCall(async (request) => {
   ]);
   const now = Date.now();
   const cutoff = now - 30 * 24 * 60 * 60 * 1000;
-  const rows = new Map<string, { onlineSeconds30d: number; sessions30d: number; completedRidesRecorded: number; recordedEarnings: number; paidEarnings: number }>();
+  const rows = new Map<string, { onlineSeconds30d: number; sessions30d: number; completedRidesRecorded: number; recordedEarnings: number; paidEarnings: number; openSessionId: string | null }>();
   const rowFor = (uid: string) => {
-    if (!rows.has(uid)) rows.set(uid, { onlineSeconds30d: 0, sessions30d: 0, completedRidesRecorded: 0, recordedEarnings: 0, paidEarnings: 0 });
+    if (!rows.has(uid)) rows.set(uid, { onlineSeconds30d: 0, sessions30d: 0, completedRidesRecorded: 0, recordedEarnings: 0, paidEarnings: 0, openSessionId: null });
     return rows.get(uid)!;
   };
   for (const doc of sessionsSnap.docs) {
@@ -462,7 +462,7 @@ export const listDriverPerformanceAdmin = onCall(async (request) => {
     if (!uid || start < cutoff || !start) continue;
     const seconds = typeof d.durationSeconds === "number" ? d.durationSeconds :
       (d.status === "open" ? Math.max(0, Math.floor((now - start) / 1000)) : 0);
-    const row = rowFor(uid); row.onlineSeconds30d += seconds; row.sessions30d++;
+    const row = rowFor(uid); row.onlineSeconds30d += seconds; row.sessions30d++; if (d.status === "open") row.openSessionId = doc.id;
   }
   for (const doc of earningsSnap.docs) {
     const d = doc.data(); const uid = String(d.driverUid ?? ""); if (!uid) continue;
@@ -475,7 +475,7 @@ export const listDriverPerformanceAdmin = onCall(async (request) => {
     return {
       driverUid: doc.id, name: d.name ?? "Driver", phone: d.phoneNumber ?? "",
       online: d.online === true, reviewStatus: d.reviewStatus ?? "pending",
-      onlineSeconds30d: row.onlineSeconds30d, sessions30d: row.sessions30d,
+      onlineSeconds30d: row.onlineSeconds30d, sessions30d: row.sessions30d, openSessionId: row.openSessionId,
       completedRidesRecorded: row.completedRidesRecorded,
       recordedEarnings: Math.round(row.recordedEarnings * 100) / 100,
       paidEarnings: Math.round(row.paidEarnings * 100) / 100,
