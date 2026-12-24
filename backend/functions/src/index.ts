@@ -809,6 +809,10 @@ export const respondToScheduledRideAssignment = onCall(async (request) => {
       throw new HttpsError("permission-denied", "Your driver account is not currently eligible.");
     }
     if (decision === "accept") {
+      const scheduledAt = asMillis(ride.scheduledAt);
+      if (!scheduledAt || scheduledAt <= Date.now()) {
+        throw new HttpsError("failed-precondition", "This scheduled pickup time has passed. Contact support or wait for the ride to be reassigned.");
+      }
       await assertDriverHasNoScheduleConflict(tx, driverUid, rideId, ride);
     }
     const nextStatus = decision === "accept" ? "driver_accepted" : "scheduled";
