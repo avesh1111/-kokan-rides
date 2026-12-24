@@ -54,3 +54,12 @@
 - Platform fees are ledger-recorded amounts, not proof of bank settlement or collected revenue.
 - Live map pins, continuous driver movement and realtime streaming are not part of this dashboard update.
 - The callable and workspace are committed but have not been deployed or runtime-tested against Firebase.
+
+
+## Admin live driver location view
+- A protected admin callable returns online-presence count and fresh GPS positions associated with accepted/in-progress rides.
+- The workspace refreshes the feed every 15 seconds and filters GPS updates older than five minutes.
+- Each location row includes driver name, category, vehicle number, ride status, coordinates and a link to open the coordinate in Google Maps.
+- Current driver location publishing is only wired for accepted/in-progress scheduled rides; it is not continuous online-driver background tracking. Therefore online-driver count can exceed visible location pins.
+- This iteration is a coordinate/location list with external map links, not an embedded interactive map. Background location permissions, broader Ride Now lifecycle tracking and embedded map rendering remain separate implementation work.
+- The callable and UI are committed but have not been deployed or tested against live Firebase data.
