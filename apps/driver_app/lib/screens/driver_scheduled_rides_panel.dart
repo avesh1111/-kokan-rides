@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/driver_ride_location_service.dart';
 import '../services/driver_scheduled_ride_service.dart';
@@ -18,12 +19,32 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> {
   final Map<String, TextEditingController> otpInputs = {};
   final Map<String, String> paymentMethods = {};
 
-  @override
-  void dispose() { locationService.dispose(); for (final controller in otpInputs.values) { controller.dispose(); } super.dispose(); }
+  Timer? _statusTimer;
 
   @override
-  void initState() { super.initState(); rides = service.loadAssigned(); }
-  void refresh() => setState(() { rides = service.loadAssigned(); });
+  void dispose() {
+    _statusTimer?.cancel();
+    locationService.dispose();
+    for (final controller in otpInputs.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    rides = service.loadAssigned();
+    // Refresh assignment and ride state from the server while the panel is open.
+    _statusTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) refresh();
+    });
+  }
+
+  void refresh() {
+    if (!mounted) return;
+    setState(() { rides = service.loadAssigned(); });
+  }
 
   void _startLocationSharing(String rideId) {
     locationService.startForegroundSharing(rideId).catchError((error) {});
