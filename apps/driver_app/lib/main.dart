@@ -200,11 +200,29 @@ class _DriverHomeState extends State<DriverHome> {
   int tab = 0;
   StreamSubscription? _pushSubscription;
   DriverPushService? _pushService;
+  Timer? _availabilityRefreshTimer;
 
   @override
   void initState() {
     super.initState();
+    _loadAvailability();
+    _availabilityRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && !busy) _loadAvailability(silent: true);
+    });
     _setupPush();
+  }
+
+  Future<void> _loadAvailability({bool silent = false}) async {
+    try {
+      final current = await _availability.getOnline();
+      if (mounted && current != online) setState(() => online = current);
+    } catch (error) {
+      if (!silent && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not sync online status: $error')),
+        );
+      }
+    }
   }
 
   Future<void> _setupPush() async {
@@ -226,6 +244,7 @@ class _DriverHomeState extends State<DriverHome> {
 
   @override
   void dispose() {
+    _availabilityRefreshTimer?.cancel();
     _pushSubscription?.cancel();
     _pushService?.dispose();
     super.dispose();
