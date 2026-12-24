@@ -199,6 +199,7 @@ class _DriverHomeState extends State<DriverHome> {
   bool busy = false;
   int tab = 0;
   StreamSubscription? _pushSubscription;
+  DriverPushService? _pushService;
 
   @override
   void initState() {
@@ -209,6 +210,7 @@ class _DriverHomeState extends State<DriverHome> {
   Future<void> _setupPush() async {
     try {
       final push = DriverPushService();
+      _pushService = push;
       await push.register();
       _pushSubscription = push.foregroundMessages.listen((message) {
         if (!mounted) return;
@@ -222,7 +224,20 @@ class _DriverHomeState extends State<DriverHome> {
   }
 
   @override
-  void dispose() { _pushSubscription?.cancel(); super.dispose(); }
+  void dispose() {
+    _pushSubscription?.cancel();
+    _pushService?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signOut() async {
+    try {
+      await _pushService?.unregister();
+    } catch (_) {
+      // Sign-out must remain possible even if token cleanup is temporarily offline.
+    }
+    await FirebaseAuth.instance.signOut();
+  }
 
   Future<void> _setOnline(bool value) async {
     if (busy) return;
@@ -254,7 +269,7 @@ class _DriverHomeState extends State<DriverHome> {
           Text('DRIVER PARTNER', style: TextStyle(fontSize: 9, color: Colors.grey, letterSpacing: 1.1)),
         ]),
       ]),
-      actions: [IconButton(onPressed: () async { await FirebaseAuth.instance.signOut(); }, icon: const Icon(Icons.logout)), const SizedBox(width: 6)],
+      actions: [IconButton(onPressed: _signOut, icon: const Icon(Icons.logout)), const SizedBox(width: 6)],
     ),
     body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
       Container(
