@@ -67,7 +67,7 @@ export default function SupportWorkspace() {
     <div className="approval-layout">
       <div className="panel application-list"><div className="panel-head"><div><h3>Customer tickets</h3><p>Newest first</p></div><span className="pending-chip"><AlertCircle size={13}/> Support</span></div>
         <div className="application-items">{tickets.map(t=><button key={t.id} className={selectedId===t.id?'application-item active':'application-item'} onClick={()=>setSelectedId(t.id)}>
-          <span className="applicant-avatar"><AlertCircle size={17}/></span><span className="applicant-copy"><b>{t.category.replaceAll('_',' ')}</b><small>Ride {t.rideId}</small><small>{t.status} · {t.refundStatus}</small></span><span className="item-chevron">›</span>
+          <span className="applicant-avatar"><AlertCircle size={17}/></span><span className="applicant-copy"><b>{t.category.replace(/_/g, ' ')}</b><small>Ride {t.rideId}</small><small>{t.status} · {t.refundStatus}</small></span><span className="item-chevron">›</span>
         </button>)}{loading&&<p className="empty">Loading tickets…</p>}{!loading&&tickets.length===0&&<p className="empty">No support tickets yet.</p>}</div>
       </div>
       {current ? <div className="panel application-detail">
