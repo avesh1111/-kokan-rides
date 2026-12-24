@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/driver_ride_location_service.dart';
 import '../services/driver_scheduled_ride_service.dart';
 import '../services/driver_ride_lifecycle_service.dart';
@@ -202,9 +203,20 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> w
         ]),
         if (ride.status == 'driver_accepted') ...[
           const Text('Ask the customer for the 6-digit ride start code.'),
-          TextField(controller: otpInputs.putIfAbsent(ride.id, () => TextEditingController()),
-            keyboardType: TextInputType.number, maxLength: 6,
-            decoration: const InputDecoration(labelText: 'Customer start OTP', counterText: '')),
+          TextField(
+            controller: otpInputs.putIfAbsent(ride.id, () => TextEditingController()),
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            maxLength: 6,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(6),
+            ],
+            decoration: const InputDecoration(
+              labelText: 'Customer start OTP',
+              counterText: '',
+            ),
+          ),
           SizedBox(width: double.infinity, child: FilledButton(
             onPressed: working ? null : () => startRide(ride),
             child: const Text('Verify OTP & Start Ride'))),
