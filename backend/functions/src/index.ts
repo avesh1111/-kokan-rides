@@ -1145,6 +1145,7 @@ export const dispatchScheduledAdminAnnouncements = onSchedule("every 5 minutes",
 });
 
 export const listAdminAnnouncements = onCall(async (request) => {
+export const listAdminAnnouncements = onCall(async (request) => {
   requireAdmin(request);
   const snapshot = await db.collection("adminAnnouncements").orderBy("createdAt", "desc").limit(100).get();
   return { announcements: snapshot.docs.map(doc => {
