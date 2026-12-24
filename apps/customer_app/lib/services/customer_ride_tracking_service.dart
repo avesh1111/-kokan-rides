@@ -33,7 +33,7 @@ class RideTrackingSnapshot {
 
 
 class CustomerRideDriverDetails {
-  const CustomerRideDriverDetails({required this.name, this.phone, this.vehicleNumber, this.vehicleModel, this.category, this.profilePhotoUrl, this.averageRating, this.ratingCount});
+  const CustomerRideDriverDetails({required this.name, this.phone, this.vehicleNumber, this.vehicleModel, this.category, this.profilePhotoUrl, this.averageRating, this.ratingCount = 0});
   final String name;
   final String? phone;
   final String? vehicleNumber;
