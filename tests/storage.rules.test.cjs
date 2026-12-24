@@ -44,6 +44,7 @@ test("driver can create all four allowed document object types", async () => {
   await assertSucceeds(upload(storage, "driver-a", "drivingLicense_101_dl.png", "image/png"));
   await assertSucceeds(upload(storage, "driver-a", "vehicleRc_102_rc.jpg", "image/jpeg"));
   await assertSucceeds(upload(storage, "driver-a", "vehiclePhoto_103_photo.jpg", "image/jpeg"));
+  await assertSucceeds(upload(storage, "driver-a", "profilePhoto_104_profile.jpg", "image/jpeg"));
 });
 
 test("driver cannot upload into another driver's folder", async () => {
@@ -60,6 +61,7 @@ test("invalid names, unsupported MIME types and PDF vehicle photos are rejected"
   await assertFails(upload(storage, "driver-a", "aadhaar_no_timestamp.pdf"));
   await assertFails(upload(storage, "driver-a", "aadhaar_100_file.exe", "application/octet-stream"));
   await assertFails(upload(storage, "driver-a", "vehiclePhoto_100_photo.pdf", "application/pdf"));
+  await assertFails(upload(storage, "driver-a", "profilePhoto_101_profile.pdf", "application/pdf"));
 });
 
 test("empty and over-8-MiB objects are rejected", async () => {
