@@ -302,7 +302,11 @@ class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTra
   }
 
   @override
-  void dispose() { _timer?.cancel(); super.dispose(); }
+  void dispose() {
+    _timer?.cancel();
+    _mapController?.dispose();
+    super.dispose();
+  }
 
   Future<void> _load() async {
     if (_loading || !mounted) return;
