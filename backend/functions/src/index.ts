@@ -773,6 +773,41 @@ export const completeMyRide = onCall(async (request) => {
   return { ok: true, rideId, status: "completed", finalFare, paymentStatus: "pending" };
 });
 
+export const saveMyPayoutProfile = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const uid = request.auth.uid;
+  const accountHolderName = requiredString(request.data?.accountHolderName, "accountHolderName");
+  const bankName = typeof request.data?.bankName === "string" ? request.data.bankName.trim() : "";
+  const accountNumber = typeof request.data?.accountNumber === "string" ? request.data.accountNumber.replace(/\s/g, "") : "";
+  const ifsc = typeof request.data?.ifsc === "string" ? request.data.ifsc.trim().toUpperCase() : "";
+  const upiId = typeof request.data?.upiId === "string" ? request.data.upiId.trim() : "";
+  const preferredMethod = request.data?.preferredMethod;
+  if (accountHolderName.length > 100 || bankName.length > 100) throw new HttpsError("invalid-argument", "Name or bank name is too long.");
+  const hasBank = accountNumber.length > 0 || ifsc.length > 0 || bankName.length > 0;
+  if (hasBank && (!/^\d{9,18}$/.test(accountNumber) || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc) || !bankName)) throw new HttpsError("invalid-argument", "Enter a valid bank name, 9–18 digit account number and IFSC.");
+  if (upiId && !/^[A-Za-z0-9._-]{2,256}@[A-Za-z0-9.-]{2,64}$/.test(upiId)) throw new HttpsError("invalid-argument", "Enter a valid UPI ID.");
+  if (preferredMethod !== "bank" && preferredMethod !== "upi") throw new HttpsError("invalid-argument", "Choose bank or UPI payout.");
+  if (preferredMethod === "bank" && !hasBank) throw new HttpsError("failed-precondition", "Bank details are required for bank payout.");
+  if (preferredMethod === "upi" && !upiId) throw new HttpsError("failed-precondition", "UPI ID is required for UPI payout.");
+  const ref = db.collection("driverPayoutProfiles").doc(uid);
+  await ref.set({ uid, accountHolderName, bankName: bankName || null, accountNumber: accountNumber || null, ifsc: ifsc || null, upiId: upiId || null, preferredMethod, verificationStatus: "pending", updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  return { ok: true, verificationStatus: "pending", maskedAccount: accountNumber ? `••••${accountNumber.slice(-4)}` : null };
+});
+
+export const getMyPayoutProfile = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const snap = await db.collection("driverPayoutProfiles").doc(request.auth.uid).get();
+  if (!snap.exists) return { exists: false };
+  const d = snap.data()!;
+  const account = typeof d.accountNumber === "string" ? d.accountNumber : "";
+  return { exists: true, accountHolderName: d.accountHolderName ?? "", bankName: d.bankName ?? "", accountNumber: account, ifsc: d.ifsc ?? "", upiId: d.upiId ?? "", preferredMethod: d.preferredMethod ?? "bank", verificationStatus: d.verificationStatus ?? "pending", maskedAccount: account ? `••••${account.slice(-4)}` : null };
+});
+
+export const listDriverPayoutProfilesAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("driverPayoutProfiles").orderBy("updatedAt", "desc").limit(200).get();
+  return { profiles: snapshot.docs.map(doc => { const d = doc.data(); const account = typeof d.accountNumber === "string" ? d.accountNumber : ""; return { driverUid: doc.id, accountHolderName: d.accountHolderName ?? "", bankName: d.bankName ?? "", maskedAccount: account ? `••••${account.slice(-4)}` : null, ifsc: d.ifsc ?? null, upiId: d.upiId ?? null, preferredMethod: d.preferredMethod ?? null, verificationStatus: d.verificationStatus ?? "pending", updatedAt: d.updatedAt?.toMillis?.() ?? null }; }) };
+});
 export const listMyDriverEarnings = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const snapshot = await db.collection("driverEarnings").where("driverUid", "==", request.auth.uid).orderBy("createdAt", "desc").limit(100).get();
