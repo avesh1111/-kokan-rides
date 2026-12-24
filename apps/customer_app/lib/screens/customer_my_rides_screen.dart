@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../services/customer_ride_history_service.dart';
 import '../services/customer_ride_lifecycle_service.dart';
 import '../services/customer_ride_tracking_service.dart';
@@ -165,15 +166,33 @@ class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTra
           const Text('Driver location', style: TextStyle(fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
           if (point?.hasLocation == true) ...[
-            Text('Latitude: ${point!.latitude!.toStringAsFixed(6)}'),
-            Text('Longitude: ${point.longitude!.toStringAsFixed(6)}'),
-            const SizedBox(height: 6),
-            Text(fresh ? 'Location updated recently' : 'Last location may be outdated', style: TextStyle(fontSize: 11, color: fresh ? _green : Colors.deepOrange, fontWeight: FontWeight.w700)),
+            SizedBox(
+              height: 250,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(13),
+                child: GoogleMap(
+                  initialCameraPosition: CameraPosition(target: LatLng(point!.latitude!, point.longitude!), zoom: 15),
+                  markers: {
+                    Marker(
+                      markerId: const MarkerId('kokan-driver'),
+                      position: LatLng(point.latitude!, point.longitude!),
+                      infoWindow: const InfoWindow(title: 'Your Kokan Rides driver'),
+                    ),
+                  },
+                  myLocationButtonEnabled: false,
+                  zoomControlsEnabled: true,
+                  mapToolbarEnabled: false,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(fresh ? 'Driver location updated recently' : 'Last location may be outdated', style: TextStyle(fontSize: 11, color: fresh ? _green : Colors.deepOrange, fontWeight: FontWeight.w700)),
             if (point.updatedAt != null) Text('Updated: ${DateTime.fromMillisecondsSinceEpoch(point.updatedAt!).toLocal()}', style: const TextStyle(fontSize: 10, color: Colors.black54)),
-          ] else const Text('Driver location has not been shared yet.', style: TextStyle(color: Colors.black54)),
+            Text('GPS: ${point.latitude!.toStringAsFixed(5)}, ${point.longitude!.toStringAsFixed(5)}', style: const TextStyle(fontSize: 10, color: Colors.black54)),
+          ] else const SizedBox(height: 48, child: Center(child: Text('Waiting for the driver to share GPS location…', style: TextStyle(color: Colors.black54)))),
           if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 10)),
           const SizedBox(height: 8),
-          const Text('Map marker view will be enabled when continuous driver GPS updates are connected.', style: TextStyle(fontSize: 10, color: Colors.black45)),
+          const Text('Map updates when a new driver location snapshot is received.', style: TextStyle(fontSize: 10, color: Colors.black45)),
         ])),
         const SizedBox(height: 12),
         Text('Pickup: ${widget.ride.pickup}'),
