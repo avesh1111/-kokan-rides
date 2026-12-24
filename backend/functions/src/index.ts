@@ -1464,6 +1464,52 @@ export const cancelMyRide = onCall(async (request) => {
   return result;
 });
 
+export const listCancellationCasesAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("rides")
+    .where("status", "==", "cancelled")
+    .orderBy("cancelledAt", "desc").limit(200).get();
+  return { cases: snapshot.docs.map(doc => {
+    const data = doc.data();
+    return {
+      rideId: doc.id, customerUid: data.customerUid,
+      driverUid: data.driverUid ?? null, cancelledBy: data.cancelledBy ?? null,
+      reason: data.cancellationReason ?? "", feeAmount: data.cancellationFeeAmount ?? 0,
+      feeStatus: data.cancellationFeeStatus ?? "not_applicable",
+      cancelledAt: data.cancelledAt?.toMillis?.() ?? null
+    };
+  }) };
+});
+
+export const updateCancellationFeeReviewAdmin = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const feeStatus = request.data?.feeStatus;
+  const note = requiredString(request.data?.note, "note");
+  if (!["waived", "upheld", "not_applicable"].includes(feeStatus)) {
+    throw new HttpsError("invalid-argument", "Invalid cancellation fee decision.");
+  }
+  if (note.length > 1000) throw new HttpsError("invalid-argument", "Note is too long.");
+  const ref = db.collection("rides").doc(rideId);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists || snap.data()?.status !== "cancelled") throw new HttpsError("not-found", "Cancelled ride not found.");
+    tx.update(ref, {
+      cancellationFeeStatus: feeStatus,
+      cancellationFeeAdminNote: note,
+      cancellationFeeReviewedBy: adminUid,
+      cancellationFeeReviewedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(auditRef, {
+      actorUid: adminUid, action: "cancellation_fee_reviewed",
+      rideId, feeStatus, note, createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, rideId, feeStatus };
+});
+
 export const getPublishedFareConfigs = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const snapshot = await db.collection("fareConfigs")
