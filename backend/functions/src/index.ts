@@ -826,9 +826,11 @@ export const respondToScheduledRideAssignment = onCall(async (request) => {
       driverResponseReason: reason || null,
       updatedAt: FieldValue.serverTimestamp()
     });
-    if (decision === "accept" && customerUid) {
+    if (customerUid) {
       const notificationRef = db.collection("users").doc(customerUid).collection("notifications").doc();
-      tx.create(notificationRef, { title: "Driver accepted your ride", body: "Your driver has accepted the scheduled ride.", type: "ride_driver_accepted", rideId, isRead: false, createdAt: FieldValue.serverTimestamp() });
+      tx.create(notificationRef, decision === "accept"
+        ? { title: "Driver accepted your ride", body: "Your driver has accepted the scheduled ride.", type: "ride_driver_accepted", rideId, isRead: false, createdAt: FieldValue.serverTimestamp() }
+        : { title: "Driver declined the assignment", body: "The driver could not take this scheduled ride. We are arranging another driver.", type: "ride_driver_declined", rideId, isRead: false, createdAt: FieldValue.serverTimestamp() });
     }
     tx.create(auditRef, {
       rideId,
@@ -841,10 +843,15 @@ export const respondToScheduledRideAssignment = onCall(async (request) => {
       createdAt: FieldValue.serverTimestamp()
     });
   });
-  if (decision === "accept" && customerUid) {
-    await sendUserPush(customerUid, "Your Kokan Rides driver accepted", "Your scheduled ride has a driver. Open the app for details.", {
-      type: "scheduled_ride_driver_accepted", rideId
-    });
+  if (customerUid) {
+    await sendUserPush(
+      customerUid,
+      decision === "accept" ? "Your Kokan Rides driver accepted" : "Driver could not take the ride",
+      decision === "accept"
+        ? "Your scheduled ride has a driver. Open the app for details."
+        : "We are arranging another driver for your scheduled ride.",
+      { type: decision === "accept" ? "scheduled_ride_driver_accepted" : "scheduled_ride_driver_declined", rideId }
+    );
   }
   return { ok: true, rideId, decision, status: decision === "accept" ? "driver_accepted" : "scheduled" };
 });
