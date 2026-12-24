@@ -20,13 +20,13 @@
 - A payout already marked paid is locked against being reset or paid again.
 - Preparation and approval admin UIDs are retained on the earning record and exposed in the admin workspace.
 - Driver app has a payout history view for the latest 100 records marked paid, showing amount, ride ID, paid timestamp and transaction reference.
-- When an admin marks a payout paid, the backend attempts a push notification to the driver's registered device tokens. Delivery is best-effort and depends on notification permission and valid FCM tokens.
+- When an admin marks a payout paid, the backend writes a persistent in-app notification under the driver's private user notification collection and attempts a push notification to registered device tokens. Driver can view the latest 100 notifications and mark them read.
 - Every admin update is written to `adminAuditLogs`.
 - Driver-facing totals are derived from recorded earning rows, not a bank balance.
 
 ## Critical limitations
 - No payment gateway or bank/UPI payout API is connected. Payout history only displays ledger entries marked paid by an admin; it does not independently verify a bank credit.
-- Push notifications are best-effort; no delivery receipt or in-app notification inbox is implemented yet.
+- Push notifications are best-effort and may fail if permission or FCM token setup is missing. Persistent in-app notification centre currently records payout completion notifications; other ride events are not yet wired to it. No notification delivery receipt or unread badge is implemented.
 - Driver selects cash/UPI in the current trip completion UI; this is not proof that customer paid.
 - Admin must verify cash/UPI collection manually before confirming it.
 - Admin manually transfers driver funds outside the app and records the transaction reference.
