@@ -63,3 +63,12 @@
 - Current driver location publishing is only wired for accepted/in-progress scheduled rides; it is not continuous online-driver background tracking. Therefore online-driver count can exceed visible location pins.
 - This iteration is a coordinate/location list with external map links, not an embedded interactive map. Background location permissions, broader Ride Now lifecycle tracking and embedded map rendering remain separate implementation work.
 - The callable and UI are committed but have not been deployed or tested against live Firebase data.
+
+
+## Driver active-ride GPS stream update
+- Replaced the driver's 15-second timer-based location polling with a ride-scoped Geolocator position stream while the active ride screen is running.
+- GPS publishing is limited to the active ride IDs already accepted by the backend callable; updates are throttled to at most one server write per ten seconds and use a 15-metre distance filter.
+- The stream is stopped when the ride is completed/cancelled or the driver panel is disposed.
+- This is a foreground-only improvement, not Android/iOS background tracking. Repository inspection found no checked-in native Android manifest/Gradle project files for the driver app, so a background location service, Android foreground-service notification, iOS background modes and platform permission declarations cannot be safely enabled in this code-only state.
+- Before background tracking is added, native Flutter platform projects must be generated/verified and the required Android/iOS permission disclosure and user consent flow must be reviewed. Background tracking should run only for a clearly active ride, stop immediately on completion/cancellation, and comply with platform store policies.
+- This code has not been built or tested on a device.
