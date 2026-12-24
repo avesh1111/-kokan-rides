@@ -73,7 +73,7 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
       return;
     }
     if (_files.length != _required.length) {
-      _message('Please attach all four required documents.');
+      _message('Please attach all five required items, including your profile photo.');
       return;
     }
     setState(() => _busy = true);
