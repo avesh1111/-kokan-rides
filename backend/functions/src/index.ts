@@ -1119,6 +1119,38 @@ export const listAdminAnnouncements = onCall(async (request) => {
   }) };
 });
 
+export const getAdminLiveDashboard = onCall(async (request) => {
+  requireAdmin(request);
+  const now = new Date();
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const [todayRidesSnap, onlineDriversSnap, activeRidesSnap, customerCountSnap, todayEarningsSnap] = await Promise.all([
+    db.collection("rides").where("createdAt", ">=", dayStart).limit(5000).get(),
+    db.collection("driverPresence").where("online", "==", true).limit(5000).get(),
+    db.collection("rides").where("status", "in", ["searching", "driver_assigned", "driver_accepted", "in_progress", "started"]).limit(5000).get(),
+    db.collection("users").where("role", "==", "customer").count().get(),
+    db.collection("driverEarnings").where("createdAt", ">=", dayStart).limit(5000).get()
+  ]);
+  const todayRides = todayRidesSnap.docs;
+  const completedToday = todayRides.filter(doc => doc.get("status") === "completed").length;
+  const earningsToday = todayEarningsSnap.docs.reduce((sum, doc) => sum + (typeof doc.get("platformFee") === "number" ? doc.get("platformFee") : 0), 0);
+  return {
+    generatedAt: now.getTime(),
+    counts: { ridesToday: todayRides.length, onlineDrivers: onlineDriversSnap.size,
+      customers: customerCountSnap.data().count, activeRides: activeRidesSnap.size,
+      completedToday, platformFeesToday: Math.round(earningsToday * 100) / 100 },
+    recentRides: todayRides.sort((a,b) => asMillis(b.get("createdAt")) - asMillis(a.get("createdAt"))).slice(0, 10).map(doc => {
+      const d = doc.data(); const point = (v: unknown) => {
+        if (!v || typeof v !== "object") return null;
+        const p = v as Record<string, unknown>;
+        return typeof p.placeName === "string" ? p.placeName : null;
+      };
+      return { id: doc.id, pickup: point(d.pickup), drop: point(d.drop), category: String(d.category ?? ""),
+        status: String(d.status ?? "unknown"), createdAt: asMillis(d.createdAt),
+        fare: typeof d.fareSnapshot?.quotedFare === "number" ? d.fareSnapshot.quotedFare : null };
+    })
+  };
+});
+
 export const listCustomerManagement = onCall(async (request) => {
   requireAdmin(request);
   const snapshot = await db.collection("users").where("role", "==", "customer").orderBy("updatedAt", "desc").limit(200).get();
