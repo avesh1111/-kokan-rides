@@ -671,13 +671,11 @@ export const listScheduledRideBookings = onCall(async (request) => {
         pickup: point(data.pickup),
         drop: point(data.drop),
         scheduledAt: data.scheduledAt?.toMillis?.() ?? null,
-        status: typeof data.status === "string" ? data.status : "scheduled",
         driverUid: typeof data.driverUid === "string" ? data.driverUid : null,
         assignedAt: asMillis(data.assignedAt) || null,
         driverRespondedAt: asMillis(data.driverRespondedAt) || null,
         driverResponseReason: typeof data.driverResponseReason === "string" ? data.driverResponseReason : null,
-        quotedFare: typeof data.fareSnapshot?.quotedFare === "number" ? data.fareSnapshot.quotedFare : null,
-        status: typeof data.status === "string" ? data.status : "scheduled"
+        quotedFare: typeof data.fareSnapshot?.quotedFare === "number" ? data.fareSnapshot.quotedFare : null
       };
     })
   };
@@ -722,6 +720,8 @@ export const assignScheduledRideDriver = onCall(async (request) => {
       status: "driver_assigned",
       assignedBy: adminUid,
       assignedAt: FieldValue.serverTimestamp(),
+      driverRespondedAt: null,
+      driverResponseReason: null,
       assignmentReason: reason,
       updatedAt: FieldValue.serverTimestamp()
     });
