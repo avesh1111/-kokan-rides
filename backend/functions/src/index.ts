@@ -931,6 +931,28 @@ export const getCustomerRideDriverDetails = onCall(async (request) => {
   };
 });
 
+export const listDriverCustomerReviews = onCall(async (request) => {
+  requireAdmin(request);
+  const driverUid = requiredString(request.data?.driverUid, "driverUid");
+  const snapshot = await db.collection("rideReviews")
+    .where("driverUid", "==", driverUid)
+    .orderBy("createdAt", "desc")
+    .limit(50)
+    .get();
+  return {
+    reviews: snapshot.docs.map((doc) => {
+      const data = doc.data();
+      return {
+        id: doc.id,
+        rideId: typeof data.rideId === "string" ? data.rideId : doc.id,
+        rating: typeof data.rating === "number" ? data.rating : 0,
+        comment: typeof data.comment === "string" ? data.comment : "",
+        createdAt: asMillis(data.createdAt) || null
+      };
+    })
+  };
+});
+
 export const listDriverManagement = onCall(async (request) => {
   requireAdmin(request);
   const snapshot = await db.collection("driverApplications")
