@@ -279,20 +279,26 @@ class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTra
   void dispose() { _timer?.cancel(); super.dispose(); }
 
   Future<void> _load() async {
-    if (_loading) return;
+    if (_loading || !mounted) return;
     _loading = true;
     try {
       final result = await _service.getSnapshot(widget.ride.id);
-      if (mounted) setState(() { _snapshot = result; _error = null; });
+      if (!mounted) return;
+      setState(() { _snapshot = result; _error = null; });
+      if (result.isTerminal) _timer?.cancel();
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
-    } finally { _loading = false; }
+    } finally {
+      _loading = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final point = _snapshot;
-    final fresh = point?.updatedAt != null && DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(point!.updatedAt!)).inMinutes <= 2;
+    final fresh = point?.isFresh(staleAfter: const Duration(seconds: 60)) ?? false;
+    final rideStatus = point?.status ?? widget.ride.status;
+    final terminal = point?.isTerminal ?? false;
     return Scaffold(
       appBar: AppBar(title: const Text('Track your ride'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
       body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -301,7 +307,14 @@ class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTra
           const SizedBox(height: 8),
           Text((point?.status ?? widget.ride.status).replaceAll('_', ' ').toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
           const SizedBox(height: 6),
-          const Text('Location refreshes every 15 seconds while this screen is open.', style: TextStyle(color: Colors.white70, fontSize: 11)),
+          Text(
+            terminal
+                ? 'This ride has ended. Live location updates are stopped.'
+                : rideStatus == 'in_progress'
+                    ? 'Location checks every 15 seconds while this screen is open.'
+                    : 'Live driver location appears after the ride starts.',
+            style: const TextStyle(color: Colors.white70, fontSize: 11),
+          ),
         ])),
         const SizedBox(height: 14),
         FutureBuilder<CustomerRideDriverDetails>(
@@ -372,9 +385,17 @@ class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTra
               ),
             ),
             const SizedBox(height: 8),
-            Text(fresh ? 'Driver location updated recently' : 'Last location may be outdated', style: TextStyle(fontSize: 11, color: fresh ? _green : Colors.deepOrange, fontWeight: FontWeight.w700)),
-            if (point.updatedAt != null) Text('Updated: ${DateTime.fromMillisecondsSinceEpoch(point.updatedAt!).toLocal()}', style: const TextStyle(fontSize: 10, color: Colors.black54)),
-            Text('GPS: ${point.latitude!.toStringAsFixed(5)}, ${point.longitude!.toStringAsFixed(5)}', style: const TextStyle(fontSize: 10, color: Colors.black54)),
+            Text(
+              fresh ? 'Location updated recently' : point.freshnessLabel(staleAfter: const Duration(seconds: 60)),
+              style: TextStyle(fontSize: 11, color: fresh ? _green : Colors.deepOrange, fontWeight: FontWeight.w700),
+            ),
+            if (point.updatedAt != null)
+              Text('Last update: ${DateTime.fromMillisecondsSinceEpoch(point.updatedAt!).toLocal()}', style: const TextStyle(fontSize: 10, color: Colors.black54)),
+            if (!fresh)
+              const Padding(
+                padding: EdgeInsets.only(top: 5),
+                child: Text('This marker may not show the driver’s current position. Please use the ride status and contact your driver if needed.', style: TextStyle(fontSize: 11, color: Colors.deepOrange)),
+              ),
           ] else const SizedBox(height: 48, child: Center(child: Text('Waiting for the driver to share GPS location…', style: TextStyle(color: Colors.black54)))),
           if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 10)),
           const SizedBox(height: 8),
