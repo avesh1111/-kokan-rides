@@ -203,6 +203,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   StreamSubscription? _openedPushSubscription;
   DriverPushService? _pushService;
   Timer? _availabilityRefreshTimer;
+  int _availabilitySyncVersion = 0;
 
   @override
   void initState() {
@@ -232,11 +233,13 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   }
 
   Future<void> _loadAvailability({bool silent = false}) async {
+    final requestVersion = ++_availabilitySyncVersion;
     try {
       final current = await _availability.getOnline();
-      if (mounted && current != online) setState(() => online = current);
+      if (!mounted || requestVersion != _availabilitySyncVersion) return;
+      if (current != online) setState(() => online = current);
     } catch (error) {
-      if (!silent && mounted) {
+      if (requestVersion == _availabilitySyncVersion && !silent && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not sync online status: $error')),
         );
@@ -300,6 +303,8 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
 
   Future<void> _setOnline(bool value) async {
     if (busy) return;
+    // Invalidate any older availability read before changing server state.
+    _availabilitySyncVersion++;
     setState(() => busy = true);
     try {
       final confirmed = await _availability.setOnline(value);
