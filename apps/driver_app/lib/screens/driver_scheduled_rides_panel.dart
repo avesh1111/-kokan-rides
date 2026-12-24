@@ -106,7 +106,7 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> {
   Future<void> startRide(DriverScheduledRide ride) async {
     if (busy.contains(ride.id)) return;
     final otp = otpInputs[ride.id]?.text.trim() ?? '';
-    if (!RegExp(r'^\d{6}
+    if (!RegExp(r'^\\d{6}$').hasMatch(otp)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Enter the six-digit code from the customer.')));
       return;
