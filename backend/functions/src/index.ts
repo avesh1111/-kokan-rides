@@ -69,7 +69,7 @@ async function verifyDriverDocumentObjects(
   driverUid: string,
   paths: Record<string, string>
 ): Promise<void> {
-  const expected = ["aadhaar", "drivingLicense", "vehicleRc", "vehiclePhoto"] as const;
+  const expected = ["aadhaar", "drivingLicense", "vehicleRc", "vehiclePhoto", "profilePhoto"] as const;
   const bucket = getStorage().bucket();
 
   await Promise.all(expected.map(async (key) => {
@@ -87,7 +87,7 @@ async function verifyDriverDocumentObjects(
       const [metadata] = await bucket.file(path).getMetadata();
       const size = Number(metadata.size);
       const contentType = (metadata.contentType ?? "").toLowerCase();
-      const allowedTypes = key === "vehiclePhoto"
+      const allowedTypes = key === "vehiclePhoto" || key === "profilePhoto"
         ? ["image/jpeg", "image/png"]
         : ["application/pdf", "image/jpeg", "image/png"];
 
@@ -215,7 +215,7 @@ export const getDriverDocumentReviewLinks = onCall(async (request) => {
   }
 
   const documents = application.get("documents") as Record<string, unknown> | undefined;
-  const keys = ["aadhaar", "drivingLicense", "vehicleRc", "vehiclePhoto"] as const;
+  const keys = ["aadhaar", "drivingLicense", "vehicleRc", "vehiclePhoto", "profilePhoto"] as const;
   if (!documents || typeof documents !== "object") {
     throw new HttpsError("failed-precondition", "Driver documents are unavailable.");
   }
@@ -234,7 +234,7 @@ export const getDriverDocumentReviewLinks = onCall(async (request) => {
       const file = bucket.file(objectPath);
       const [metadata] = await file.getMetadata();
       const contentType = (metadata.contentType ?? "").toLowerCase();
-      const allowed = key === "vehiclePhoto"
+      const allowed = key === "vehiclePhoto" || key === "profilePhoto"
         ? ["image/jpeg", "image/png"]
         : ["application/pdf", "image/jpeg", "image/png"];
       const size = Number(metadata.size);
@@ -848,12 +848,27 @@ export const getCustomerRideDriverDetails = onCall(async (request) => {
     throw new HttpsError("not-found", "Verified driver details are not available.");
   }
   const driver = driverSnap.data()!;
+  let profilePhotoUrl: string | null = null;
+  const profilePhotoPath = driver.documents?.profilePhoto;
+  if (typeof profilePhotoPath === "string" &&
+      profilePhotoPath.startsWith(`driverDocuments/${ride.driverUid}/profilePhoto_`) &&
+      !profilePhotoPath.includes("..")) {
+    try {
+      const [url] = await getStorage().bucket().file(profilePhotoPath).getSignedUrl({
+        version: "v4", action: "read", expires: Date.now() + 5 * 60 * 1000
+      });
+      profilePhotoUrl = url;
+    } catch {
+      profilePhotoUrl = null;
+    }
+  }
   return {
     name: typeof driver.driverName === "string" ? driver.driverName : "Kokan Rides Driver",
     phone: typeof driver.phoneNumber === "string" ? driver.phoneNumber : null,
     vehicleNumber: typeof driver.vehicleNumber === "string" ? driver.vehicleNumber : null,
     vehicleModel: typeof driver.vehicleModel === "string" ? driver.vehicleModel : null,
-    category: typeof driver.category === "string" ? driver.category : null
+    category: typeof driver.category === "string" ? driver.category : null,
+    profilePhotoUrl
   };
 });
 
