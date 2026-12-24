@@ -2369,14 +2369,6 @@ export const grantAdminClaim = onCall(async (request) => {
   return { ok: true, targetUid };
 });
 
-  requireAdmin(request);
-  const snapshot = await db.collection("adminAnnouncements").orderBy("createdAt", "desc").limit(100).get();
-  return { announcements: snapshot.docs.map(doc => {
-    const d = doc.data();
-    return { id: doc.id, title: String(d.title ?? ""), body: String(d.body ?? ""), audience: String(d.audience ?? "all"), recipientCount: Number(d.recipientCount ?? 0), createdAt: asMillis(d.createdAt), delivery: String(d.delivery ?? "in_app") };
-  }) };
-});
-
 export const listMyNotifications = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const snapshot = await db.collection("users").doc(request.auth.uid).collection("notifications")
