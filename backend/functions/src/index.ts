@@ -1102,16 +1102,32 @@ export const updateDriverEarningAdmin = onCall(async (request) => {
   const note = requiredString(request.data?.note, "note");
   if (!["pending_confirmation", "confirmed", "disputed"].includes(paymentStatus)) throw new HttpsError("invalid-argument", "Invalid payment status.");
   if (!["not_ready", "ready", "paid", "on_hold"].includes(payoutStatus)) throw new HttpsError("invalid-argument", "Invalid payout status.");
-  if (payoutStatus === "paid" && (paymentStatus !== "confirmed" || payoutReference.length < 4)) throw new HttpsError("failed-precondition", "Confirm payment and enter a payout reference before marking paid.");
+  if (payoutReference.length > 120) throw new HttpsError("invalid-argument", "Payout reference is too long.");
+  if (payoutStatus === "paid" && (paymentStatus !== "confirmed" || payoutReference.length < 4)) throw new HttpsError("failed-precondition", "Confirm customer payment and enter a payout reference before marking paid.");
   if (note.length > 1000) throw new HttpsError("invalid-argument", "Note is too long.");
   const earningRef = db.collection("driverEarnings").doc(rideId);
   const rideRef = db.collection("rides").doc(rideId);
   const auditRef = db.collection("adminAuditLogs").doc();
+  const referenceKey = payoutReference ? encodeURIComponent(payoutReference.toLowerCase()) : "";
+  const referenceRef = referenceKey ? db.collection("payoutReferenceClaims").doc(referenceKey) : null;
   await db.runTransaction(async tx => {
     const earningSnap = await tx.get(earningRef);
     if (!earningSnap.exists) throw new HttpsError("not-found", "Earning record not found.");
     const earning = earningSnap.data()!;
-    tx.update(earningRef, { paymentStatus, payoutStatus, payoutReference: payoutReference || null, adminNote: note, updatedBy: adminUid, updatedAt: FieldValue.serverTimestamp(), ...(payoutStatus === "paid" ? { paidAt: FieldValue.serverTimestamp() } : {}) });
+    if (payoutStatus === "paid") {
+      if (earning.payoutStatus !== "ready") throw new HttpsError("failed-precondition", "Payout must first be prepared as ready by an admin.");
+      if (!earning.payoutPreparedBy || earning.payoutPreparedBy === adminUid) throw new HttpsError("permission-denied", "A different admin must approve and record the payout.");
+      if (!referenceRef) throw new HttpsError("invalid-argument", "A payout reference is required.");
+      const referenceSnap = await tx.get(referenceRef);
+      if (referenceSnap.exists && referenceSnap.data()?.rideId !== rideId) throw new HttpsError("already-exists", "This payout reference has already been used.");
+      tx.create(referenceRef, { rideId, driverUid: earning.driverUid, createdBy: adminUid, createdAt: FieldValue.serverTimestamp() });
+    }
+    tx.update(earningRef, {
+      paymentStatus, payoutStatus, payoutReference: payoutReference || null, adminNote: note,
+      updatedBy: adminUid, updatedAt: FieldValue.serverTimestamp(),
+      ...(payoutStatus === "ready" ? { payoutPreparedBy: adminUid, payoutPreparedAt: FieldValue.serverTimestamp() } : {}),
+      ...(payoutStatus === "paid" ? { payoutApprovedBy: adminUid, paidAt: FieldValue.serverTimestamp() } : {})
+    });
     tx.update(rideRef, { paymentStatus: paymentStatus === "confirmed" ? "paid" : paymentStatus, updatedAt: FieldValue.serverTimestamp() });
     tx.create(auditRef, { actorUid: adminUid, action: "driver_earning_updated", rideId, driverUid: earning.driverUid, paymentStatus, payoutStatus, payoutReference: payoutReference || null, note, createdAt: FieldValue.serverTimestamp() });
   });
