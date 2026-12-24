@@ -194,7 +194,7 @@ class DriverHome extends StatefulWidget {
   State<DriverHome> createState() => _DriverHomeState();
 }
 
-class _DriverHomeState extends State<DriverHome> {
+class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   final _availability = DriverAvailabilityService();
   bool online = false;
   bool busy = false;
@@ -207,11 +207,28 @@ class _DriverHomeState extends State<DriverHome> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadAvailability();
-    _availabilityRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+    _startAvailabilityRefresh();
+    _setupPush();
+  }
+
+  void _startAvailabilityRefresh() {
+    _availabilityRefreshTimer?.cancel();
+    _availabilityRefreshTimer =
+        Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted && !busy) _loadAvailability(silent: true);
     });
-    _setupPush();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadAvailability(silent: true);
+      _startAvailabilityRefresh();
+    } else {
+      _availabilityRefreshTimer?.cancel();
+    }
   }
 
   Future<void> _loadAvailability({bool silent = false}) async {
@@ -264,6 +281,7 @@ class _DriverHomeState extends State<DriverHome> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _availabilityRefreshTimer?.cancel();
     _pushSubscription?.cancel();
     _openedPushSubscription?.cancel();
