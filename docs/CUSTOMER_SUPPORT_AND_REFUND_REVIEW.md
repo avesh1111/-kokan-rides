@@ -33,3 +33,13 @@
 ## Verification
 - Source committed on `phase-1-admin-ui`.
 - Builds, static analysis, automated tests, Firestore index deployment and Cloud Functions deployment have not been run.
+
+
+## Admin customer management
+- Admin can list the latest 200 customer account records and filter by active or suspended status.
+- Customer details show phone number, account UID, account creation/update times and up to the latest 50 rides.
+- Admin may suspend or reactivate a customer account with a mandatory reason; each change is recorded in adminAuditLogs.
+- Suspended customer accounts are blocked from creating new ride bookings. Existing ride records are retained, and this status control does not delete data or automatically cancel existing rides.
+- Customer profile bootstrap preserves an existing accountStatus rather than resetting it to active, preventing a suspended account from being silently reactivated at sign-in.
+- This workspace currently displays the verified phone number/UID rather than a full name or email because the customer profile flow does not yet collect those fields.
+- Customer list and ride history are bounded (200 accounts / 50 rides). Search is over the currently loaded customer records only.
