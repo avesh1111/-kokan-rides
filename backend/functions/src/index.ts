@@ -933,7 +933,7 @@ export const startRideWithOtp = onCall(async (request) => {
   const driverUid = request.auth.uid;
   const rideId = requiredString(request.data?.rideId, "rideId");
   const otp = request.data?.otp;
-  if (typeof otp !== "string" || !/^\\d{6}$/.test(otp)) {
+  if (typeof otp !== "string" || !/^\d{6}$/.test(otp)) {
     throw new HttpsError("invalid-argument", "Enter the six-digit customer start code.");
   }
   const rideRef = db.collection("rides").doc(rideId);
