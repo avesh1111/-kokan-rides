@@ -16,6 +16,20 @@ class DriverAvailabilityService {
   final FirebaseFunctions _functions;
   final FirebaseAuth _auth;
 
+  Future<bool> getOnline() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw StateError('Please sign in before checking availability.');
+    }
+    final result = await _functions.httpsCallable('getMyDriverAvailability')
+        .call<Map<String, dynamic>>();
+    final data = result.data;
+    if (data['ok'] != true || data['online'] is! bool) {
+      throw StateError('The server did not return a valid availability state.');
+    }
+    return data['online'] as bool;
+  }
+
   Future<bool> setOnline(bool online) async {
     final user = _auth.currentUser;
     if (user == null) {
