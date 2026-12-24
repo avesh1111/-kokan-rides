@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../services/driver_ride_location_service.dart';
 import '../services/driver_scheduled_ride_service.dart';
 import '../services/driver_ride_lifecycle_service.dart';
 
@@ -13,15 +15,27 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> {
   late Future<List<DriverScheduledRide>> rides;
   final Set<String> busy = {};
   final lifecycle = DriverRideLifecycleService();
+  final locationService = DriverRideLocationService();
+  final Map<String, Timer> locationTimers = {};
   final Map<String, TextEditingController> otpInputs = {};
   final Map<String, String> paymentMethods = {};
 
   @override
-  void dispose() { for (final controller in otpInputs.values) { controller.dispose(); } super.dispose(); }
+  void dispose() { for (final timer in locationTimers.values) { timer.cancel(); } for (final controller in otpInputs.values) { controller.dispose(); } super.dispose(); }
 
   @override
   void initState() { super.initState(); rides = service.loadAssigned(); }
   void refresh() => setState(() { rides = service.loadAssigned(); });
+
+  void _startLocationSharing(String rideId) {
+    if (locationTimers.containsKey(rideId)) return;
+    locationService.publishCurrentPosition(rideId).catchError((error) {});
+    locationTimers[rideId] = Timer.periodic(const Duration(seconds: 15), (_) {
+      locationService.publishCurrentPosition(rideId).catchError((error) {});
+    });
+  }
+
+  void _stopLocationSharing(String rideId) { locationTimers.remove(rideId)?.cancel(); }
 
   Future<void> respond(DriverScheduledRide ride, bool accept) async {
     if (busy.contains(ride.id)) return;
@@ -76,6 +90,7 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> {
               SizedBox(width: double.infinity, child: FilledButton(onPressed: busy.contains(ride.id) ? null : () => startRide(ride), child: const Text('Verify OTP & Start Ride'))),
             ]),
             if (ride.status == 'in_progress') Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Builder(builder: (context) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _startLocationSharing(ride.id); }); return const Text('Sharing GPS location while this screen is open.', style: TextStyle(fontSize: 11, color: Color(0xFF079957))); }),
               const Text('Ride is in progress.', style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF079957))),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(value: paymentMethods[ride.id] ?? 'cash', decoration: const InputDecoration(labelText: 'Payment method', border: OutlineInputBorder()), items: const [DropdownMenuItem(value: 'cash', child: Text('Cash')), DropdownMenuItem(value: 'upi', child: Text('UPI'))], onChanged: (value) { if (value != null) setState(() => paymentMethods[ride.id] = value); }),
@@ -98,6 +113,7 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> {
       if (!mounted) return;
       otpInputs[ride.id]?.clear();
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ride started successfully.')));
+      _startLocationSharing(ride.id);
       refresh();
     } catch (error) {
       if (!mounted) return;
@@ -118,6 +134,7 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> {
       final result = await lifecycle.completeRide(ride.id, paymentMethod: method);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ride completed. Fare ₹${result['finalFare']} recorded; payment pending.')));
+      _stopLocationSharing(ride.id);
       refresh();
     } catch (error) {
       if (!mounted) return;
