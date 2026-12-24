@@ -673,8 +673,11 @@ export const listScheduledRideBookings = onCall(async (request) => {
         scheduledAt: data.scheduledAt?.toMillis?.() ?? null,
         status: typeof data.status === "string" ? data.status : "scheduled",
         driverUid: typeof data.driverUid === "string" ? data.driverUid : null,
+        assignedAt: asMillis(data.assignedAt) || null,
+        driverRespondedAt: asMillis(data.driverRespondedAt) || null,
+        driverResponseReason: typeof data.driverResponseReason === "string" ? data.driverResponseReason : null,
         quotedFare: typeof data.fareSnapshot?.quotedFare === "number" ? data.fareSnapshot.quotedFare : null,
-        status: typeof data.status === "string" ? data.status : "driver_assigned"
+        status: typeof data.status === "string" ? data.status : "scheduled"
       };
     })
   };
