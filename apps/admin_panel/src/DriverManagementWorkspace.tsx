@@ -5,7 +5,7 @@ import { functions } from './firebase';
 
 type Driver = {
   id: string; name: string; phone: string; category: string; vehicle: string;
-  vehicleModel: string; reviewStatus: string; accountStatus: string; updatedAt: number | null;
+  vehicleModel: string; reviewStatus: string; accountStatus: string; averageRating: number | null; ratingCount: number; updatedAt: number | null;
 };
 type ListResult = { drivers: Driver[] };
 
@@ -69,11 +69,13 @@ export default function DriverManagementWorkspace() {
     approved: drivers.filter(d => d.reviewStatus === 'approved').length,
     suspended: drivers.filter(d => d.accountStatus === 'suspended').length,
     pending: drivers.filter(d => d.reviewStatus === 'pending').length,
+    rated: drivers.filter(d => d.ratingCount > 0).length,
+    average: drivers.filter(d => d.ratingCount > 0).reduce((sum, d) => sum + (d.averageRating ?? 0), 0) / Math.max(1, drivers.filter(d => d.ratingCount > 0).length),
   };
 
   return <section className="approval-workspace">
     <div className="approval-heading">
-      <div><p className="eyebrow">DRIVER OPERATIONS</p><h2>Driver management</h2><p>Admin-controlled account status and driver records.</p></div>
+      <div><p className="eyebrow">DRIVER OPERATIONS</p><h2>Driver management</h2><p>Admin-controlled driver records, ratings and account status.</p></div>
       <button className="text-button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button>
     </div>
     <div className="approval-stats">
@@ -81,6 +83,8 @@ export default function DriverManagementWorkspace() {
       <article><small>Approved</small><strong>{counts.approved}</strong></article>
       <article><small>Suspended</small><strong>{counts.suspended}</strong></article>
       <article><small>Pending review</small><strong>{counts.pending}</strong></article>
+      <article><small>Rated drivers</small><strong>{counts.rated}</strong></article>
+      <article><small>Average driver score</small><strong>{counts.average.toFixed(2)} / 5</strong></article>
     </div>
     {error && <p className="error-message">{error}</p>}
     {notice && <p className="success-message">{notice}</p>}
@@ -93,7 +97,7 @@ export default function DriverManagementWorkspace() {
         </div>
         <div className="application-items">{visible.map(driver=><button key={driver.id} className={selected===driver.id?'application-item active':'application-item'} onClick={()=>setSelected(driver.id)}>
           <span className="applicant-avatar"><UserRound size={18}/></span>
-          <span className="applicant-copy"><b>{driver.name}</b><small>{driver.category} · {driver.vehicle}</small><small>{driver.reviewStatus} / {driver.accountStatus}</small></span>
+          <span className="applicant-copy"><b>{driver.name}</b><small>{driver.category} · {driver.vehicle}</small><small>{driver.reviewStatus} / {driver.accountStatus}</small><small>★ {driver.averageRating?.toFixed(2) ?? 'No ratings'} · {driver.ratingCount} reviews</small></span>
           <span className="item-chevron">›</span>
         </button>)}{loading&&<p className="empty">Loading drivers…</p>}{!loading&&visible.length===0&&<p className="empty">No matching drivers.</p>}</div>
       </div>
@@ -105,6 +109,8 @@ export default function DriverManagementWorkspace() {
           <div><small>Account status</small><b>{current.accountStatus}</b></div>
           <div><small>Vehicle</small><b>{current.category} · {current.vehicle}</b></div>
           <div><small>Model</small><b>{current.vehicleModel || 'Not provided'}</b></div>
+          <div><small>Driver rating</small><b>{current.averageRating != null ? `★ ${current.averageRating.toFixed(2)} / 5` : 'Not rated yet'}</b></div>
+          <div><small>Completed ride reviews</small><b>{current.ratingCount}</b></div>
           <div><small>Last updated</small><b>{current.updatedAt ? new Date(current.updatedAt).toLocaleString() : '—'}</b></div>
         </div>
         {current.reviewStatus==='approved' ? <>
