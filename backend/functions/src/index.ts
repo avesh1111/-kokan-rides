@@ -520,6 +520,33 @@ export const closeStaleDriverOnlineSessions = onSchedule("every 15 minutes", asy
   }
 });
 
+export const listDriverAttendanceSessionsAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("driverOnlineSessions").orderBy("startedAt", "desc").limit(300).get();
+  return { sessions: snapshot.docs.map(doc => {
+    const d = doc.data();
+    return {
+      id: doc.id, driverUid: d.driverUid ?? "", startedAt: asMillis(d.startedAt),
+      endedAt: asMillis(d.endedAt), durationSeconds: typeof d.durationSeconds === "number" ? d.durationSeconds : null,
+      status: d.status ?? "unknown", closeReason: d.closeReason ?? null,
+      correctionNote: d.correctionNote ?? null
+    };
+  }) };
+});
+
+export const listDriverAttendanceAuditAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("adminAuditLogs")
+    .where("action", "==", "driver_attendance_corrected")
+    .orderBy("createdAt", "desc").limit(100).get();
+  return { corrections: snapshot.docs.map(doc => {
+    const d = doc.data();
+    return { id: doc.id, driverUid: d.driverUid ?? "", sessionId: d.sessionId ?? "",
+      durationSeconds: d.durationSeconds ?? 0, note: d.note ?? "",
+      actorUid: d.actorUid ?? "", createdAt: asMillis(d.createdAt) };
+  }) };
+});
+
 export const correctDriverAttendanceAdmin = onCall(async (request) => {
   const adminUid = requireAdmin(request);
   const sessionId = requiredString(request.data?.sessionId, "sessionId");
