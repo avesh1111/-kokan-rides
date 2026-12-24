@@ -59,9 +59,14 @@ class _DriverScheduledRidesPanelState extends State<DriverScheduledRidesPanel> w
     _refreshing = true;
     final request = service.loadAssigned();
     setState(() => rides = request);
-    try { await request; } catch (_) {
+    try {
+      await request;
+    } catch (_) {
       // FutureBuilder shows the error; a later refresh retries.
-    } finally { _refreshing = false; }
+    } finally {
+      _refreshing = false;
+      if (mounted) setState(() {});
+    }
   }
 
   void _startLocationSharing(String id) {
