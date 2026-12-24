@@ -356,7 +356,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
                   Text(online ? 'Availability confirmed by server' : 'Go online when you are ready', style: const TextStyle(color: Color(0xFFD1E5D8), fontSize: 10)),
                 ])),
                 if (busy) const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                else Switch(value: online, onChanged: _setOnline, activeColor: Colors.white, activeTrackColor: const Color(0xFF5CD99B)),
+                else Switch(value: online, onChanged: _setOnline, activeThumbColor: Colors.white, activeTrackColor: const Color(0xFF5CD99B)),
               ]),
             ),
           ]),
