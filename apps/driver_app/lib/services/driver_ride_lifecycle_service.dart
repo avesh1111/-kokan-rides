@@ -5,6 +5,12 @@ class DriverRideLifecycleService {
       : _functions = functions ?? FirebaseFunctions.instance;
   final FirebaseFunctions _functions;
 
+  Future<void> cancelRide(String rideId, String reason) async {
+    await _functions.httpsCallable('cancelMyRide').call({
+      'rideId': rideId, 'reason': reason, 'actorRole': 'driver',
+    });
+  }
+
   Future<void> startRide(String rideId, String otp) async {
     await _functions.httpsCallable('startRideWithOtp').call({'rideId': rideId, 'otp': otp});
   }
