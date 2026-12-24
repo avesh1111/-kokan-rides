@@ -20,6 +20,7 @@ class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> with Widg
   String? _selectedRideId;
   RideStartCode? _startCode;
   bool _codeBusy = false;
+  bool _refreshingRides = false;
 
   Timer? _statusTimer;
 
@@ -57,12 +58,21 @@ class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> with Widg
     super.dispose();
   }
 
-  void _refresh({bool keepStartCode = false}) {
-    if (!mounted) return;
+  Future<void> _refresh({bool keepStartCode = false}) async {
+    if (!mounted || _refreshingRides) return;
+    _refreshingRides = true;
+    final request = _history.loadMyRides();
     setState(() {
-      _rides = _history.loadMyRides();
+      _rides = request;
       if (!keepStartCode) _startCode = null;
     });
+    try {
+      await request;
+    } catch (_) {
+      // FutureBuilder displays the load error and the next poll can retry.
+    } finally {
+      _refreshingRides = false;
+    }
   }
 
   Future<void> _showStartCode(CustomerRideRecord ride) async {
