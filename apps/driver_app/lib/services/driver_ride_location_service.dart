@@ -17,6 +17,7 @@ class DriverRideLocationService {
   final Map<String, DateTime> _lastSentAt = {};
   final Set<String> _publishing = {};
   final Set<String> _starting = {};
+  bool _disposed = false;
 
   Future<void> _ensureForegroundPermission() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
@@ -47,6 +48,7 @@ class DriverRideLocationService {
   }
 
   Future<void> startForegroundSharing(String rideId) async {
+    if (_disposed) throw StateError('Location service has been disposed.');
     if (rideId.trim().isEmpty) {
       throw ArgumentError.value(rideId, 'rideId', 'Ride ID is required.');
     }
@@ -59,8 +61,8 @@ class DriverRideLocationService {
       // A completed/cancelled/unassigned ride is rejected by the callable.
       await publishCurrentPosition(rideId);
 
-      // Permission or ride state may have changed while the first fix was read.
-      if (_subscriptions.containsKey(rideId)) return;
+      // The owner may dispose this service while the initial GPS fix is pending.
+      if (_disposed || _subscriptions.containsKey(rideId)) return;
 
       final subscription = Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
@@ -117,6 +119,8 @@ class DriverRideLocationService {
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
     final subscriptions = _subscriptions.values.toList();
     _subscriptions.clear();
     _lastSentAt.clear();
