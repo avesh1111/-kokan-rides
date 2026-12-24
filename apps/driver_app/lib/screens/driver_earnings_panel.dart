@@ -1,6 +1,8 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+const green = Color(0xFF079957);
+
 class DriverEarningsPanel extends StatefulWidget {
   const DriverEarningsPanel({super.key});
   @override
