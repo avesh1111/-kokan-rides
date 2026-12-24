@@ -16,6 +16,20 @@ class _CustomerNotificationCentreState extends State<CustomerNotificationCentre>
     return result.data['notifications'] as List? ?? [];
   }
   void _refresh() => setState(() => _future = _load());
+  Future<void> _openNotification(Map d) async {
+    final id = d['id']?.toString();
+    if (id != null && id.isNotEmpty && d['isRead'] != true) {
+      try {
+        await FirebaseFunctions.instance.httpsCallable('markMyNotificationRead').call({'notificationId': id});
+      } catch (_) {
+        // Opening the related ride remains possible if read-state sync fails.
+      }
+    }
+    if (!mounted) return;
+    final rideId = d['rideId']?.toString();
+    Navigator.of(context).pop(rideId != null && rideId.isNotEmpty ? rideId : null);
+  }
+
   Future<void> _markRead(String id) async {
     if (_marking.contains(id)) return;
     setState(() => _marking.add(id));
@@ -41,11 +55,12 @@ class _CustomerNotificationCentreState extends State<CustomerNotificationCentre>
         final millis = d['createdAt'] as num?;
         final date = millis == null ? '' : DateTime.fromMillisecondsSinceEpoch(millis.toInt()).toLocal().toString().substring(0, 16);
         return Card(child: ListTile(
+          onTap: () => _openNotification(d),
           leading: Icon(read ? Icons.notifications_none : Icons.notifications_active, color: read ? Colors.grey : const Color(0xFF079957)),
           title: Text(d['title']?.toString() ?? 'Kokan Rides update', style: TextStyle(fontWeight: read ? FontWeight.normal : FontWeight.w800)),
           subtitle: Text('${d['body'] ?? ''}\n$date'),
           isThreeLine: true,
-          trailing: read ? const Icon(Icons.done, color: Colors.grey) : TextButton(onPressed: _marking.contains(id) ? null : () => _markRead(id), child: Text(_marking.contains(id) ? '…' : 'Read')),
+          trailing: d['rideId'] != null ? const Icon(Icons.chevron_right) : (read ? const Icon(Icons.done, color: Colors.grey) : TextButton(onPressed: _marking.contains(id) ? null : () => _markRead(id), child: Text(_marking.contains(id) ? '…' : 'Read'))),
         ));
       });
     }),
