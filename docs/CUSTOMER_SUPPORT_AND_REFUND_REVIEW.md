@@ -1,0 +1,35 @@
+# Customer Support, Complaints and Refund Review
+
+## Implemented
+- Customer can submit a support ticket from each ride card in My Rides.
+- Supported categories: ride issue, driver behaviour, fare/payment, lost item, safety concern and other.
+- Customer must own the ride; description must be 10–1500 characters.
+- Tickets are stored in `supportTickets` with customer, ride, assigned driver, category, description, status and refund review fields.
+- Customer can see a ticket ID immediately after submission.
+- Admin-only callable lists the latest 200 tickets.
+- Admin Support & Refunds workspace displays ticket, ride/customer/driver IDs, complaint text and submission date.
+- Admin can update ticket status (open, investigating, resolved, rejected), refund review status (not requested, under review, approved, declined, processed), refund amount and resolution note.
+- Every admin ticket update is recorded in `adminAuditLogs`.
+- Added Firestore index for customer ticket history.
+- Corrected review submission transaction ordering so all Firestore reads occur before writes.
+
+## Refund and support boundaries
+- This is a complaint intake and refund-decision record workflow only.
+- Selecting Approved or Processed does not move money or call a payment gateway.
+- Actual refunds require a configured payment provider and finance reconciliation; no gateway has been connected.
+- No customer ticket status timeline/list screen, email/SMS/push alerts, attachments, support-agent roles, SLA timer or 24/7 service promise yet.
+- No automated safety escalation or emergency response process is connected. Safety complaints require a staffed operational process before launch.
+
+## Commits
+- Backend support and admin callables: `4742e33bd619e1539703c95f7539ee743edf18be`
+- Customer support service: `bb79aa8820306985e751e4ffe7ab39075aab2255`
+- Customer complaint form: `96397646d8e659bc7eb5151730e56c87e9975149`
+- Admin workspace: `7972dc5ed4fed66511e77b0ee721031c5bb11ae1`
+- Admin navigation: `eb7cca88b887e5a1b35a47e6dfcc44eeb1f543bd`
+- Admin styles: `a931842d8b201a6d7bd90d362d1b185661786d79`
+- Firestore index: `6e7ab4a971f61e328d430b89cea6a67452d211a6`
+- Review transaction fix: `36762d19242f7297053856aea9fbfe415f22d94b`
+
+## Verification
+- Source committed on `phase-1-admin-ui`.
+- Builds, static analysis, automated tests, Firestore index deployment and Cloud Functions deployment have not been run.
