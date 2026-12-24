@@ -291,6 +291,7 @@ class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTra
   String? _error;
   bool _loading = false;
   Timer? _timer;
+  GoogleMapController? _mapController;
 
   @override
   void initState() {
@@ -309,7 +310,14 @@ class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTra
     try {
       final result = await _service.getSnapshot(widget.ride.id);
       if (!mounted) return;
+      final previous = _snapshot;
       setState(() { _snapshot = result; _error = null; });
+      if (result.hasLocation && _mapController != null &&
+          (previous?.latitude != result.latitude || previous?.longitude != result.longitude)) {
+        await _mapController!.animateCamera(CameraUpdate.newLatLng(
+          LatLng(result.latitude!, result.longitude!),
+        ));
+      }
       if (result.isTerminal) _timer?.cancel();
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
@@ -396,6 +404,14 @@ class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTra
                 borderRadius: BorderRadius.circular(13),
                 child: GoogleMap(
                   initialCameraPosition: CameraPosition(target: LatLng(point!.latitude!, point.longitude!), zoom: 15),
+                  onMapCreated: (controller) {
+                    _mapController = controller;
+                    if (point.hasLocation) {
+                      controller.moveCamera(CameraUpdate.newLatLng(
+                        LatLng(point.latitude!, point.longitude!),
+                      ));
+                    }
+                  },
                   markers: {
                     Marker(
                       markerId: const MarkerId('kokan-driver'),
