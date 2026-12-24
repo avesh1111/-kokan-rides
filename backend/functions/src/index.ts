@@ -830,6 +830,33 @@ export const getCustomerRideTracking = onCall(async (request) => {
   };
 });
 
+export const getCustomerRideDriverDetails = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const rideId = requiredString(request.data?.rideId, "rideId");
+  const rideSnap = await db.collection("rides").doc(rideId).get();
+  if (!rideSnap.exists) throw new HttpsError("not-found", "Ride was not found.");
+  const ride = rideSnap.data()!;
+  if (ride.customerUid !== request.auth.uid) {
+    throw new HttpsError("permission-denied", "You can only view your own ride.");
+  }
+  if (!["driver_assigned", "driver_accepted", "in_progress"].includes(String(ride.status)) ||
+      typeof ride.driverUid !== "string") {
+    throw new HttpsError("failed-precondition", "Driver details are available after a driver is assigned.");
+  }
+  const driverSnap = await db.collection("driverApplications").doc(ride.driverUid).get();
+  if (!driverSnap.exists || driverSnap.get("reviewStatus") !== "approved") {
+    throw new HttpsError("not-found", "Verified driver details are not available.");
+  }
+  const driver = driverSnap.data()!;
+  return {
+    name: typeof driver.driverName === "string" ? driver.driverName : "Kokan Rides Driver",
+    phone: typeof driver.phoneNumber === "string" ? driver.phoneNumber : null,
+    vehicleNumber: typeof driver.vehicleNumber === "string" ? driver.vehicleNumber : null,
+    vehicleModel: typeof driver.vehicleModel === "string" ? driver.vehicleModel : null,
+    category: typeof driver.category === "string" ? driver.category : null
+  };
+});
+
 export const listDriverManagement = onCall(async (request) => {
   requireAdmin(request);
   const snapshot = await db.collection("driverApplications")
