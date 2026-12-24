@@ -314,7 +314,7 @@ export const ensureCustomerProfile = onCall(async (request) => {
     const data = {
       role: "customer",
       phoneNumber: typeof phone === "string" ? phone : null,
-      accountStatus: "active",
+      accountStatus: snap.exists ? (snap.get("accountStatus") ?? "active") : "active",
       createdAt: snap.exists ? snap.get("createdAt") ?? FieldValue.serverTimestamp() : FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp()
     };
@@ -1119,6 +1119,53 @@ export const listAdminAnnouncements = onCall(async (request) => {
   }) };
 });
 
+export const listCustomerManagement = onCall(async (request) => {
+  requireAdmin(request);
+  const snapshot = await db.collection("users").where("role", "==", "customer").orderBy("updatedAt", "desc").limit(200).get();
+  return { customers: snapshot.docs.map(doc => {
+    const d = doc.data();
+    return { id: doc.id, phone: typeof d.phoneNumber === "string" ? d.phoneNumber : "",
+      accountStatus: String(d.accountStatus ?? "active"), createdAt: asMillis(d.createdAt),
+      updatedAt: asMillis(d.updatedAt) };
+  }) };
+});
+
+export const listCustomerRideHistoryAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const customerUid = requiredString(request.data?.customerUid, "customerUid");
+  const snapshot = await db.collection("rides").where("customerUid", "==", customerUid)
+    .orderBy("createdAt", "desc").limit(50).get();
+  return { rides: snapshot.docs.map(doc => {
+    const d = doc.data();
+    return { id: doc.id, category: String(d.category ?? ""), bookingType: String(d.bookingType ?? "now"),
+      status: String(d.status ?? "unknown"), createdAt: asMillis(d.createdAt),
+      scheduledAt: asMillis(d.scheduledAt), quotedFare: typeof d.fareSnapshot?.quotedFare === "number" ? d.fareSnapshot.quotedFare : null,
+      finalFare: typeof d.finalFare === "number" ? d.finalFare : null, paymentStatus: String(d.paymentStatus ?? "pending") };
+  }) };
+});
+
+export const setCustomerAccountStatus = onCall(async (request) => {
+  const adminUid = requireAdmin(request);
+  const customerUid = requiredString(request.data?.customerUid, "customerUid");
+  const status = request.data?.status;
+  if (status !== "active" && status !== "suspended") throw new HttpsError("invalid-argument", "Status must be active or suspended.");
+  const reasonValue = request.data?.reason;
+  if (typeof reasonValue !== "string" || reasonValue.trim().length < 3 || reasonValue.trim().length > 500) {
+    throw new HttpsError("invalid-argument", "A reason between 3 and 500 characters is required.");
+  }
+  const userRef = db.collection("users").doc(customerUid);
+  await db.runTransaction(async tx => {
+    const user = await tx.get(userRef);
+    if (!user.exists || user.get("role") !== "customer") throw new HttpsError("not-found", "Customer account was not found.");
+    tx.update(userRef, { accountStatus: status, accountStatusReason: reasonValue.trim(),
+      accountStatusChangedBy: adminUid, accountStatusChangedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+    tx.create(db.collection("adminAuditLogs").doc(), { actorUid: adminUid,
+      action: status === "suspended" ? "customer_suspended" : "customer_reactivated",
+      targetUid: customerUid, reason: reasonValue.trim(), createdAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true, customerUid, status };
+});
+
 export const listMyNotifications = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const snapshot = await db.collection("users").doc(request.auth.uid).collection("notifications")
@@ -1858,6 +1905,10 @@ export const createRideBooking = onCall(async (request) => {
   const auditRef = db.collection("rideAuditLogs").doc();
 
   await db.runTransaction(async (tx) => {
+    const customerSnap = await tx.get(db.collection("users").doc(request.auth!.uid));
+    if (customerSnap.exists && customerSnap.get("accountStatus") === "suspended") {
+      throw new HttpsError("permission-denied", "This customer account is suspended. Contact Kokan Rides support.");
+    }
     const quoteSnap = await tx.get(quoteRef);
     if (!quoteSnap.exists) throw new HttpsError("not-found", "Fare quote was not found.");
     const quote = quoteSnap.data()!;
