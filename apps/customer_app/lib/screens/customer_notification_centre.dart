@@ -40,14 +40,19 @@ class _CustomerNotificationCentreState extends State<CustomerNotificationCentre>
     );
   }
 
-  void _refresh() {
+  Future<void> _refresh() async {
     if (!mounted || _refreshing) return;
     _refreshing = true;
     final request = _load();
     setState(() => _future = request);
-    request.whenComplete(() {
+    try {
+      await request;
+    } catch (_) {
+      // FutureBuilder presents the error and the next refresh can retry.
+    } finally {
       _refreshing = false;
-    });
+      if (mounted) setState(() {});
+    }
   }
 
   @override
