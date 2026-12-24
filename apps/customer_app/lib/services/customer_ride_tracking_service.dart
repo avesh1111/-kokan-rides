@@ -14,12 +14,13 @@ class RideTrackingSnapshot {
 
 
 class CustomerRideDriverDetails {
-  const CustomerRideDriverDetails({required this.name, this.phone, this.vehicleNumber, this.vehicleModel, this.category});
+  const CustomerRideDriverDetails({required this.name, this.phone, this.vehicleNumber, this.vehicleModel, this.category, this.profilePhotoUrl});
   final String name;
   final String? phone;
   final String? vehicleNumber;
   final String? vehicleModel;
   final String? category;
+  final String? profilePhotoUrl;
 }
 
 class CustomerRideTrackingService {
@@ -36,6 +37,7 @@ class CustomerRideTrackingService {
       vehicleNumber: data['vehicleNumber'] as String?,
       vehicleModel: data['vehicleModel'] as String?,
       category: data['category'] as String?,
+      profilePhotoUrl: data['profilePhotoUrl'] as String?,
     );
   }
 
