@@ -7,6 +7,7 @@ import 'screens/driver_login_screen.dart';
 import 'screens/driver_registration_screen.dart';
 import 'services/driver_availability_service.dart';
 import 'screens/driver_scheduled_rides_panel.dart';
+import 'screens/driver_earnings_panel.dart';
 import 'services/driver_push_service.dart';
 import 'dart:async';
 
@@ -283,6 +284,7 @@ class _DriverHomeState extends State<DriverHome> {
       ])),
       const SizedBox(height: 18),
       const DriverScheduledRidesPanel(),
+      const DriverEarningsPanel(),
     ])),
     bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [
       NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
