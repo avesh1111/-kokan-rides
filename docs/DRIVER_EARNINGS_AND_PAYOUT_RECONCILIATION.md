@@ -10,6 +10,7 @@
 - Driver earnings statement callable returns weekly (last 7 days) and monthly (last 30 days) summaries plus up to the latest 500 ledger rows.
 - Driver can export those available rows as a CSV file using the device share sheet. This is a convenience statement, not a tax invoice or audited settlement certificate.
 - Admin can view latest 200 earning records.
+- Admin driver-wise settlement summary groups the latest 1,000 ledger rows by driver, showing ride count, gross fares, driver earnings, paid/pending amounts and disputed ride count. Admin can export this bounded summary as CSV.
 
 ## Admin reconciliation
 - Admin confirms customer cash/UPI collection as confirmed, pending or disputed.
@@ -27,7 +28,7 @@
 - No driver bank account/UPI onboarding or encrypted payout destination vault yet.
 - Current completion callable supports scheduled rides only. Ride Now dispatch and completion are not production-ready.
 - Old rides completed before ledger creation have no automatic earning row and need a controlled migration/reconciliation if historical totals are required.
-- Latest-100/200 screens and latest-500 CSV statements are bounded lists, not complete accounting statements or lifetime totals.
+- Latest-100/200 screens, latest-500 driver CSV statements and latest-1,000 admin summaries are bounded lists, not complete accounting statements or lifetime totals. Date-range filters, pagination and a full immutable accounting journal are still required for production reconciliation.
 
 ## Safety and accounting
 - No payout should be initiated from this UI; it is an admin reconciliation record only.
