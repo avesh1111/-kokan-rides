@@ -363,24 +363,23 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 18),
         Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: const Color(0xFFEAF7EF), borderRadius: BorderRadius.circular(12)), child: const Row(children: [
-          Icon(Icons.verified_user_outlined, color: green),
+          Icon(Icons.verified_user_outlined, color: Color(0xFF079957)),
           SizedBox(width: 9),
           Expanded(child: Text('Your account is approved and active. Server checks are applied whenever you change availability.', style: TextStyle(fontSize: 11, color: Color(0xFF246344), fontWeight: FontWeight.w600))),
         ])),
         const SizedBox(height: 18),
-        const DriverAttendancePerformancePanel(),
+        DriverAttendancePerformancePanel(),
       ]),
-      const ListView(padding: EdgeInsets.all(16), children: [DriverScheduledRidesPanel()]),
-      const ListView(padding: EdgeInsets.all(16), children: [
+      ListView(padding: const EdgeInsets.all(16), children: const [DriverScheduledRidesPanel()]),
+      ListView(padding: const EdgeInsets.all(16), children: const [
         DriverEarningsPanel(),
         DriverEarningsStatementPanel(),
         DriverPayoutHistoryPanel(),
       ]),
-      const ListView(padding: EdgeInsets.all(16), children: [
+      ListView(padding: const EdgeInsets.all(16), children: const [
         DriverPayoutProfilePanel(),
         DriverNotificationCentre(),
       ]),
-    ])),
     ])),
     bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [
       NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
