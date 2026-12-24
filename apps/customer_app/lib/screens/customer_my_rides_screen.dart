@@ -108,7 +108,8 @@ class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> {
             ride: ride,
             codeBusy: _codeBusy && _selectedRideId == ride.id,
             onStartCode: ride.status == 'driver_accepted' ? () => _showStartCode(ride) : null,
-            onCancel: ['scheduled', 'searching', 'driver_assigned', 'driver_accepted'].contains(ride.status) ? () => _cancelRide(ride) : null,\n            onTrack: ride.driverAssigned && !['completed', 'cancelled'].contains(ride.status) ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => CustomerActiveRideTrackingScreen(ride: ride))) : null,
+            onCancel: ['scheduled', 'searching', 'driver_assigned', 'driver_accepted'].contains(ride.status) ? () => _cancelRide(ride) : null,
+            onTrack: ride.driverAssigned && !['completed', 'cancelled'].contains(ride.status) ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => CustomerActiveRideTrackingScreen(ride: ride))) : null,
           ),
         ]);
       },
@@ -138,7 +139,8 @@ class _RideCard extends StatelessWidget {
         if (ride.scheduledAt != null) Text('Pickup time: ${ride.scheduledAt!.toLocal()}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
         if (fare != null) Text('Fare: ₹${fare.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w800, color: _green)),
         Text('Payment: ${ride.paymentStatus} ${ride.paymentMethod == null ? '' : '· ${ride.paymentMethod!.toUpperCase()}'}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
-        if (onCancel != null) SizedBox(width: double.infinity, child: TextButton.icon(onPressed: onCancel, icon: const Icon(Icons.cancel_outlined, color: Colors.red), label: const Text('Cancel ride', style: TextStyle(color: Colors.red)))),\n        if (ride.status == 'completed') _RideReviewForm(rideId: ride.id),
+        if (onCancel != null) SizedBox(width: double.infinity, child: TextButton.icon(onPressed: onCancel, icon: const Icon(Icons.cancel_outlined, color: Colors.red), label: const Text('Cancel ride', style: TextStyle(color: Colors.red)))),
+        if (ride.status == 'completed') _RideReviewForm(rideId: ride.id),
         _RideSupportForm(rideId: ride.id),
         if (active) ...[
           const SizedBox(height: 10),
