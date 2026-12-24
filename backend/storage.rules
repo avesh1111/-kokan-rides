@@ -18,7 +18,7 @@ service firebase.storage {
         && request.resource.size <= 8 * 1024 * 1024
         && request.resource.contentType.matches('application/pdf|image/jpeg|image/png')
         && (
-          !fileName.matches('^vehiclePhoto_.*')
+          !fileName.matches('^(vehiclePhoto|profilePhoto)_.*')
           || request.resource.contentType.matches('image/jpeg|image/png')
         );
     }
