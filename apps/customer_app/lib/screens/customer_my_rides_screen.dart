@@ -18,7 +18,6 @@ class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> with Widg
   final _history = CustomerRideHistoryService();
   late Future<List<CustomerRideRecord>> _rides;
   String? _selectedRideId;
-  RideStartCode? _startCode;
   bool _codeBusy = false;
   bool _refreshingRides = false;
 
@@ -64,7 +63,6 @@ class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> with Widg
     final request = _history.loadMyRides();
     setState(() {
       _rides = request;
-      if (!keepStartCode) _startCode = null;
     });
     try {
       await request;
@@ -80,7 +78,7 @@ class _CustomerMyRidesScreenState extends State<CustomerMyRidesScreen> with Widg
     try {
       final code = await CustomerRideLifecycleService().generateStartCode(ride.id);
       if (!mounted) return;
-      setState(() { _startCode = code; _selectedRideId = ride.id; });
+      setState(() { _selectedRideId = ride.id; });
       showDialog<void>(context: context, builder: (context) => AlertDialog(
         title: const Text('Your ride start code'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
