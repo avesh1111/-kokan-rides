@@ -14,13 +14,15 @@ class RideTrackingSnapshot {
 
 
 class CustomerRideDriverDetails {
-  const CustomerRideDriverDetails({required this.name, this.phone, this.vehicleNumber, this.vehicleModel, this.category, this.profilePhotoUrl});
+  const CustomerRideDriverDetails({required this.name, this.phone, this.vehicleNumber, this.vehicleModel, this.category, this.profilePhotoUrl, this.averageRating, this.ratingCount});
   final String name;
   final String? phone;
   final String? vehicleNumber;
   final String? vehicleModel;
   final String? category;
   final String? profilePhotoUrl;
+  final double? averageRating;
+  final int ratingCount;
 }
 
 class CustomerRideTrackingService {
@@ -38,7 +40,17 @@ class CustomerRideTrackingService {
       vehicleModel: data['vehicleModel'] as String?,
       category: data['category'] as String?,
       profilePhotoUrl: data['profilePhotoUrl'] as String?,
+      averageRating: (data['averageRating'] as num?)?.toDouble(),
+      ratingCount: (data['ratingCount'] as num?)?.toInt() ?? 0,
     );
+  }
+
+  Future<void> submitReview({required String rideId, required int rating, required String comment}) async {
+    await _functions.httpsCallable('submitCustomerRideReview').call({
+      'rideId': rideId,
+      'rating': rating,
+      'comment': comment,
+    });
   }
 
   Future<RideTrackingSnapshot> getSnapshot(String rideId) async {
