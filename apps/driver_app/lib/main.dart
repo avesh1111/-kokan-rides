@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 
 import 'screens/driver_login_screen.dart';
@@ -199,6 +200,7 @@ class _DriverHomeState extends State<DriverHome> {
   bool busy = false;
   int tab = 0;
   StreamSubscription? _pushSubscription;
+  StreamSubscription? _openedPushSubscription;
   DriverPushService? _pushService;
   Timer? _availabilityRefreshTimer;
 
@@ -229,16 +231,34 @@ class _DriverHomeState extends State<DriverHome> {
     try {
       final push = DriverPushService();
       _pushService = push;
-      await push.register();
-      _pushSubscription = push.foregroundMessages.listen((message) {
-        if (!mounted) return;
-        final title = message.notification?.title ?? 'Kokan Rides update';
-        final body = message.notification?.body ?? 'A ride assignment has changed.';
-        if (message.data['rideId'] != null) setState(() => tab = 1);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$title: $body')));
+      _pushSubscription = push.foregroundMessages.listen(_handlePushMessage);
+      _openedPushSubscription =
+          push.openedFromBackground.listen((message) {
+        _handlePushMessage(message, showBanner: false);
       });
+      await push.register();
+      final launchMessage = await push.getInitialMessage();
+      if (launchMessage != null) {
+        _handlePushMessage(launchMessage, showBanner: false);
+      }
     } catch (_) {
       // Availability and ride history remain usable if notifications are disabled.
+    }
+  }
+
+  void _handlePushMessage(RemoteMessage message, {bool showBanner = true}) {
+    if (!mounted) return;
+    final rideId = message.data['rideId'];
+    if (rideId is String && rideId.isNotEmpty) {
+      setState(() => tab = 1);
+    }
+    if (showBanner) {
+      final title = message.notification?.title ?? 'Kokan Rides update';
+      final body = message.notification?.body ??
+          'A ride assignment or account update is available.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$title: $body')),
+      );
     }
   }
 
@@ -246,6 +266,7 @@ class _DriverHomeState extends State<DriverHome> {
   void dispose() {
     _availabilityRefreshTimer?.cancel();
     _pushSubscription?.cancel();
+    _openedPushSubscription?.cancel();
     _pushService?.dispose();
     super.dispose();
   }
