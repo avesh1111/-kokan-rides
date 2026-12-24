@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/customer_ride_history_service.dart';
 import '../services/customer_ride_lifecycle_service.dart';
 import '../services/customer_ride_tracking_service.dart';
@@ -122,6 +123,7 @@ class CustomerActiveRideTrackingScreen extends StatefulWidget {
 class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTrackingScreen> {
   final _service = CustomerRideTrackingService();
   RideTrackingSnapshot? _snapshot;
+  Future<CustomerRideDriverDetails>? _driverDetails;
   String? _error;
   bool _loading = false;
   Timer? _timer;
@@ -130,6 +132,7 @@ class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTra
   void initState() {
     super.initState();
     _load();
+    _driverDetails = _service.getDriverDetails(widget.ride.id);
     _timer = Timer.periodic(const Duration(seconds: 15), (_) => _load());
   }
 
@@ -162,6 +165,50 @@ class _CustomerActiveRideTrackingScreenState extends State<CustomerActiveRideTra
           const Text('Location refreshes every 15 seconds while this screen is open.', style: TextStyle(color: Colors.white70, fontSize: 11)),
         ])),
         const SizedBox(height: 14),
+        FutureBuilder<CustomerRideDriverDetails>(
+          future: _driverDetails,
+          builder: (context, snapshot) {
+            final driver = snapshot.data;
+            return Container(
+              padding: const EdgeInsets.all(16),
+              margin: const EdgeInsets.only(bottom: 14),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE2EAE4))),
+              child: snapshot.connectionState != ConnectionState.done
+                  ? const Text('Loading verified driver details…')
+                  : snapshot.hasError
+                      ? Text('Driver details are not available yet. ${snapshot.error}', style: const TextStyle(fontSize: 12, color: Colors.black54))
+                      : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('YOUR DRIVER', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1, color: _green)),
+                          const SizedBox(height: 10),
+                          Row(children: [
+                            const CircleAvatar(radius: 24, backgroundColor: Color(0xFFEAF7EF), child: Icon(Icons.person, color: _green, size: 27)),
+                            const SizedBox(width: 12),
+                            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(driver?.name ?? 'Kokan Rides Driver', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                              Text([driver?.vehicleModel, driver?.category?.toUpperCase()].whereType<String>().where((v) => v.isNotEmpty).join(' · '), style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                            ])),
+                            if (driver?.phone != null && driver!.phone!.isNotEmpty)
+                              FilledButton.icon(
+                                onPressed: () async {
+                                  final uri = Uri(scheme: 'tel', path: driver.phone);
+                                  if (await canLaunchUrl(uri)) { await launchUrl(uri); }
+                                },
+                                icon: const Icon(Icons.call, size: 16),
+                                label: const Text('Call'),
+                                style: FilledButton.styleFrom(backgroundColor: _green),
+                              ),
+                          ]),
+                          if (driver?.vehicleNumber != null) ...[
+                            const SizedBox(height: 12),
+                            Container(width: double.infinity, padding: const EdgeInsets.all(11), decoration: BoxDecoration(color: const Color(0xFFF3F6F4), borderRadius: BorderRadius.circular(10)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              const Text('VEHICLE NUMBER', style: TextStyle(fontSize: 9, color: Colors.black54, fontWeight: FontWeight.w700)),
+                              Text(driver!.vehicleNumber!, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: 1.2)),
+                            ])),
+                          ],
+                        ]),
+            );
+          },
+        ),
         Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFFE2EAE4))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Driver location', style: TextStyle(fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
