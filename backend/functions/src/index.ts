@@ -347,37 +347,141 @@ export const setDriverAvailability = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
   const driverUid = request.auth.uid;
   const online = request.data?.online;
-  if (typeof online !== "boolean") {
-    throw new HttpsError("invalid-argument", "Online must be true or false.");
-  }
+  if (typeof online !== "boolean") throw new HttpsError("invalid-argument", "Online must be true or false.");
 
   const driverRef = db.collection("driverApplications").doc(driverUid);
   const userRef = db.collection("users").doc(driverUid);
   const presenceRef = db.collection("driverPresence").doc(driverUid);
+  const newSessionRef = db.collection("driverOnlineSessions").doc();
+  const now = new Date();
   await db.runTransaction(async (tx) => {
-    const [driverSnap, userSnap] = await Promise.all([tx.get(driverRef), tx.get(userRef)]);
+    const [driverSnap, userSnap, presenceSnap] = await Promise.all([
+      tx.get(driverRef), tx.get(userRef), tx.get(presenceRef)
+    ]);
     const approved = driverSnap.exists && driverSnap.get("reviewStatus") === "approved";
     const active = driverSnap.exists && (driverSnap.get("accountStatus") ?? "active") === "active";
     const userApproved = userSnap.exists && userSnap.get("driverApprovalStatus") === "approved";
     const userActive = userSnap.exists && (userSnap.get("driverAccountStatus") ?? "active") === "active";
-
     if (online && (!approved || !active || !userApproved || !userActive)) {
       throw new HttpsError("permission-denied", "Only approved and active drivers can go online.");
     }
     if (!driverSnap.exists) throw new HttpsError("not-found", "Driver application was not found.");
 
-    tx.set(presenceRef, {
-      uid: driverUid,
-      online,
-      status: online ? "online" : "offline",
-      updatedAt: FieldValue.serverTimestamp()
-    }, { merge: true });
-    tx.set(driverRef, {
-      online,
-      presenceUpdatedAt: FieldValue.serverTimestamp()
-    }, { merge: true });
+    const currentSessionId = presenceSnap.get("activeSessionId") as string | undefined;
+    const wasOnline = presenceSnap.get("online") === true;
+    if (online && !wasOnline) {
+      tx.create(newSessionRef, {
+        driverUid, startedAt: now, endedAt: null, durationSeconds: null, status: "open",
+        createdAt: now
+      });
+      tx.set(presenceRef, {
+        uid: driverUid, online: true, status: "online",
+        activeSessionId: newSessionRef.id, updatedAt: now
+      }, { merge: true });
+    } else if (!online && wasOnline && currentSessionId) {
+      const sessionRef = db.collection("driverOnlineSessions").doc(currentSessionId);
+      const sessionSnap = await tx.get(sessionRef);
+      if (sessionSnap.exists && sessionSnap.get("status") === "open") {
+        const startedAt = sessionSnap.get("startedAt")?.toMillis?.() ?? now.getTime();
+        tx.update(sessionRef, {
+          endedAt: now, durationSeconds: Math.max(0, Math.floor((now.getTime() - startedAt) / 1000)),
+          status: "closed"
+        });
+      }
+      tx.set(presenceRef, {
+        uid: driverUid, online: false, status: "offline",
+        activeSessionId: null, updatedAt: now
+      }, { merge: true });
+    } else {
+      tx.set(presenceRef, {
+        uid: driverUid, online, status: online ? "online" : "offline",
+        updatedAt: now
+      }, { merge: true });
+    }
+    tx.set(driverRef, { online, presenceUpdatedAt: now }, { merge: true });
   });
   return { ok: true, online };
+});
+
+export const getMyDriverPerformance = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in is required.");
+  const uid = request.auth.uid;
+  const [applicationSnap, presenceSnap, sessionsSnap, earningsSnap] = await Promise.all([
+    db.collection("driverApplications").doc(uid).get(),
+    db.collection("driverPresence").doc(uid).get(),
+    db.collection("driverOnlineSessions").where("driverUid", "==", uid).limit(200).get(),
+    db.collection("driverEarnings").where("driverUid", "==", uid).limit(200).get()
+  ]);
+  const now = Date.now();
+  const cutoff = now - 30 * 24 * 60 * 60 * 1000;
+  let onlineSeconds30d = 0;
+  let sessionCount30d = 0;
+  for (const doc of sessionsSnap.docs) {
+    const d = doc.data();
+    const start = asMillis(d.startedAt);
+    if (start < cutoff || !start) continue;
+    const seconds = typeof d.durationSeconds === "number" ? d.durationSeconds :
+      (d.status === "open" ? Math.max(0, Math.floor((now - start) / 1000)) : 0);
+    onlineSeconds30d += seconds;
+    sessionCount30d++;
+  }
+  const earnings = earningsSnap.docs.map(doc => doc.data());
+  const recorded = earnings.reduce((sum, d) => sum + (typeof d.driverGrossEarning === "number" ? d.driverGrossEarning : 0), 0);
+  const paid = earnings.filter(d => d.payoutStatus === "paid")
+    .reduce((sum, d) => sum + (typeof d.driverGrossEarning === "number" ? d.driverGrossEarning : 0), 0);
+  const app = applicationSnap.data() ?? {};
+  return {
+    online: presenceSnap.get("online") === true,
+    onlineSeconds30d, sessionCount30d,
+    completedRidesRecorded: earnings.length,
+    recordedEarnings: Math.round(recorded * 100) / 100,
+    paidEarnings: Math.round(paid * 100) / 100,
+    averageRating: typeof app.averageRating === "number" ? app.averageRating : null,
+    ratingCount: typeof app.ratingCount === "number" ? app.ratingCount : 0,
+    measurementNote: "Ride totals and earnings reflect completed rides with an earnings ledger record."
+  };
+});
+
+export const listDriverPerformanceAdmin = onCall(async (request) => {
+  requireAdmin(request);
+  const [driversSnap, sessionsSnap, earningsSnap] = await Promise.all([
+    db.collection("driverApplications").orderBy("updatedAt", "desc").limit(200).get(),
+    db.collection("driverOnlineSessions").orderBy("startedAt", "desc").limit(1000).get(),
+    db.collection("driverEarnings").orderBy("createdAt", "desc").limit(1000).get()
+  ]);
+  const now = Date.now();
+  const cutoff = now - 30 * 24 * 60 * 60 * 1000;
+  const rows = new Map<string, { onlineSeconds30d: number; sessions30d: number; completedRidesRecorded: number; recordedEarnings: number; paidEarnings: number }>();
+  const rowFor = (uid: string) => {
+    if (!rows.has(uid)) rows.set(uid, { onlineSeconds30d: 0, sessions30d: 0, completedRidesRecorded: 0, recordedEarnings: 0, paidEarnings: 0 });
+    return rows.get(uid)!;
+  };
+  for (const doc of sessionsSnap.docs) {
+    const d = doc.data(); const uid = String(d.driverUid ?? ""); const start = asMillis(d.startedAt);
+    if (!uid || start < cutoff || !start) continue;
+    const seconds = typeof d.durationSeconds === "number" ? d.durationSeconds :
+      (d.status === "open" ? Math.max(0, Math.floor((now - start) / 1000)) : 0);
+    const row = rowFor(uid); row.onlineSeconds30d += seconds; row.sessions30d++;
+  }
+  for (const doc of earningsSnap.docs) {
+    const d = doc.data(); const uid = String(d.driverUid ?? ""); if (!uid) continue;
+    const row = rowFor(uid); row.completedRidesRecorded++;
+    row.recordedEarnings += typeof d.driverGrossEarning === "number" ? d.driverGrossEarning : 0;
+    if (d.payoutStatus === "paid") row.paidEarnings += typeof d.driverGrossEarning === "number" ? d.driverGrossEarning : 0;
+  }
+  return { drivers: driversSnap.docs.map(doc => {
+    const d = doc.data(); const row = rowFor(doc.id);
+    return {
+      driverUid: doc.id, name: d.name ?? "Driver", phone: d.phoneNumber ?? "",
+      online: d.online === true, reviewStatus: d.reviewStatus ?? "pending",
+      onlineSeconds30d: row.onlineSeconds30d, sessions30d: row.sessions30d,
+      completedRidesRecorded: row.completedRidesRecorded,
+      recordedEarnings: Math.round(row.recordedEarnings * 100) / 100,
+      paidEarnings: Math.round(row.paidEarnings * 100) / 100,
+      averageRating: typeof d.averageRating === "number" ? d.averageRating : null,
+      ratingCount: typeof d.ratingCount === "number" ? d.ratingCount : 0
+    };
+  }) };
 });
 
 
