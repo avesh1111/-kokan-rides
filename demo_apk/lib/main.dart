@@ -1,31 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:webview_flutter/webview_flutter.dart';
-
-void main() => runApp(const KokanRidesDemo());
-
-class KokanRidesDemo extends StatefulWidget {
-  const KokanRidesDemo({super.key});
-  @override
-  State<KokanRidesDemo> createState() => _KokanRidesDemoState();
-}
-
-class _KokanRidesDemoState extends State<KokanRidesDemo> {
-  late final WebViewController controller;
-  @override
-  void initState() {
-    super.initState();
-    controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFFF4F8F5))
-      ..loadFlutterAsset('assets/index.html');
-  }
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Kokan Rides Demo',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF00B978)), useMaterial3: true),
-    home: Scaffold(
-      body: SafeArea(child: WebViewWidget(controller: controller)),
-    ),
-  );
+void main()=>runApp(const KRDemo());
+const g=Color(0xFF00B978),y=Color(0xFFF2C52E),dark=Color(0xFF101916);
+class KRDemo extends StatefulWidget{const KRDemo({super.key});@override State<KRDemo> createState()=>_KRDemoState();}
+class _KRDemoState extends State<KRDemo>{int mode=0,selected=0;bool booked=false;final rides=[('Bike','🏍️','₹45–₹65','Quick & affordable'),('Auto','🛺','₹65–₹95','Everyday travel'),('E-Rickshaw','🔋','₹50–₹80','Eco-friendly'),('Car','🚗','₹120–₹180','Private 4–5 seats'),('Taxi','🚐','₹180–₹260','Passenger van / tempo')];
+@override Widget build(BuildContext c){final driver=mode==1,admin=mode==2;final a=driver?y:g;return MaterialApp(debugShowCheckedModeBanner:false,theme:ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:a),scaffoldBackgroundColor:const Color(0xFFF4F8F5)),home:Scaffold(body:SafeArea(child:Column(children:[Padding(padding:const EdgeInsets.all(16),child:Row(children:[Container(width:48,height:48,decoration:BoxDecoration(color:dark,borderRadius:BorderRadius.circular(15)),alignment:Alignment.center,child:Text('KR',style:TextStyle(color:a,fontWeight:FontWeight.w900,fontSize:19))),const SizedBox(width:10),const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Kokan Rides',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),Text('YOUR RIDE, YOUR KOKAN',style:TextStyle(fontSize:9,letterSpacing:1.5,color:Colors.black54))])),const Icon(Icons.language)])),Container(margin:const EdgeInsets.symmetric(horizontal:12),padding:const EdgeInsets.all(4),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(14)),child:Row(children:[_switch('Customer',0,a),_switch('Driver',1,a),_switch('Admin',2,a)])),Expanded(child:admin?_admin():driver?_driver():_customer())]))));}
+Widget _switch(String s,int i,Color a)=>Expanded(child:GestureDetector(onTap:()=>setState(()=>mode=i),child:Container(padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:mode==i?a:Colors.transparent,borderRadius:BorderRadius.circular(10)),child:Text(s,textAlign:TextAlign.center,style:TextStyle(fontWeight:FontWeight.w800,color:mode==i?(i==1?dark:Colors.white):Colors.black54)))));
+Widget _hero(String title,String sub,bool driver)=>Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:LinearGradient(colors:driver?[const Color(0xFF29220A),const Color(0xFF806300)]:[const Color(0xFF092C20),const Color(0xFF087B51)]),borderRadius:BorderRadius.circular(20)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(driver?'DRIVER PARTNER':'KONKAN • MAHARASHTRA',style:TextStyle(color:driver?const Color(0xFFFFE99A):const Color(0xFFA9F4D2),fontWeight:FontWeight.w900,fontSize:10,letterSpacing:1.3)),const SizedBox(height:9),Text(title,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w900,fontSize:24)),Text(sub,style:const TextStyle(color:Colors.white70,fontSize:12))]));
+Widget _customer()=>ListView(padding:const EdgeInsets.all(16),children:[_hero('Your next ride, just a tap away.','Safe journeys. Local rides. Easy booking.',false),const SizedBox(height:14),_location(Icons.my_location,'PICKUP LOCATION','Current location · Alibag'),_location(Icons.location_on_outlined,'DROP LOCATION','Where would you like to go?'),const SizedBox(height:14),const Text('Choose your ride',style:TextStyle(fontWeight:FontWeight.w900,fontSize:17)),const SizedBox(height:8),...List.generate(rides.length,(i)=>Card(color:selected==i?const Color(0xFFEAF9F1):Colors.white,child:ListTile(onTap:()=>setState(()=>selected=i),leading:Text(rides[i].$2,style:const TextStyle(fontSize:26)),title:Text(rides[i].$1,style:const TextStyle(fontWeight:FontWeight.w900)),subtitle:Text(rides[i].$4),trailing:Text(rides[i].$3,style:const TextStyle(fontWeight:FontWeight.w900))))),Card(child:ListTile(title:const Text('DEMO FARE ESTIMATE'),subtitle:Text(rides[selected].$1),trailing:Text(rides[selected].$3,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:18)))),FilledButton(style:FilledButton.styleFrom(backgroundColor:g,padding:const EdgeInsets.all(15)),onPressed:()=>setState(()=>booked=!booked),child:Text(booked?'Demo booking selected ✓':'Continue to booking →')),if(booked)const Text('Demo only: no real dispatch or payment is connected.',textAlign:TextAlign.center),const Text('Cash / UPI • English / हिंदी / मराठी',textAlign:TextAlign.center,style:TextStyle(fontSize:11,color:Colors.black54))]);
+Widget _location(IconData i,String l,String v)=>Card(child:ListTile(leading:Icon(i,color:g),title:Text(l,style:const TextStyle(fontSize:9,color:Colors.black45)),subtitle:Text(v,style:const TextStyle(fontWeight:FontWeight.w700))));
+Widget _driver()=>ListView(padding:const EdgeInsets.all(16),children:[_hero('Earn on your own schedule.','Drive your Konkan. Grow with Kokan Rides.',true),const SizedBox(height:16),const Card(child:ListTile(leading:Icon(Icons.verified_user),title:Text('APPROVAL REQUIRED'),subtitle:Text('Driver status: Pending'))),...['Personal details','Driving licence upload','Vehicle details','Admin approval'].map((s)=>Card(child:ListTile(leading:const Icon(Icons.badge_outlined),title:Text(s),trailing:const Text('Pending')))),const SizedBox(height:12),const FilledButton(onPressed:null,child:Text('Go online · Locked until approval')),const Text('Driver onboarding, ride requests and earnings are demo previews.',textAlign:TextAlign.center,style:TextStyle(fontSize:11,color:Colors.black54))]);
+Widget _admin()=>ListView(padding:const EdgeInsets.all(16),children:[const Text('ADMIN CONTROL CENTRE',style:TextStyle(color:g,fontWeight:FontWeight.w900,letterSpacing:1.4)),const Text('Operations overview',style:TextStyle(fontSize:25,fontWeight:FontWeight.w900)),const Text('Konkan, Maharashtra · Sample dashboard'),const SizedBox(height:16),Row(children:[_stat('05','Ride types'),_stat('12','Pending drivers'),_stat('28','Demo rides')]),const SizedBox(height:18),const Text('Driver approvals',style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),...['Rahul P. · Auto','Sameer K. · Car','Vijay N. · Bike'].map((s)=>Card(child:ListTile(title:Text(s),trailing:const Chip(label:Text('Review'))))),const Text('Pricing controls',style:TextStyle(fontWeight:FontWeight.w900,fontSize:17)),...['Base fare & per-km rate','Platform commission','Cancellation / night fee'].map((s)=>Card(child:ListTile(title:Text(s),trailing:const Text('Editable')))),const Text('Sample data only. No live admin connection.',style:TextStyle(fontSize:11,color:Colors.black54))]);
+Widget _stat(String n,String l)=>Expanded(child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[Text(n,style:const TextStyle(fontSize:22,fontWeight:FontWeight.w900)),Text(l,style:const TextStyle(fontSize:10))]))));
 }
