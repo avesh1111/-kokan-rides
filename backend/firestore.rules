@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+    match /drivers/{uid} {
+      allow read, create: if isSelf(uid);
+      // Approval and suspension fields are only writable by trusted admin backend.
+      allow update, delete: if false;
+    }
+    match /customers/{uid} {
+      allow read, create, update: if isSelf(uid);
+      allow delete: if false;
+    }
+    match /rideRequests/{rideId} {
+      allow read: if signedIn() && (resource.data.customerId == request.auth.uid || resource.data.driverId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+  }
+}
