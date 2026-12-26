@@ -1,0 +1,40 @@
+name: Build Kokan Rides Demo APK
+on:
+  push:
+    branches:
+      - build/kokan-rides-foundation
+    paths:
+      - 'demo_apk/**'
+      - '.github/workflows/build-demo-apk.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-debug-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: demo_apk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate Android platform project
+        run: flutter create --platforms android --org com.kokanrides --project-name kokan_rides_demo .
+      - name: Set app label
+        run: sed -i 's/android:label="kokan_rides_demo"/android:label="Kokan Rides Demo"/' android/app/src/main/AndroidManifest.xml
+      - name: Resolve packages
+        run: flutter pub get
+      - name: Analyze source
+        run: flutter analyze
+      - name: Build installable debug APK
+        run: flutter build apk --debug
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kokan-rides-demo-apk
+          path: demo_apk/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
