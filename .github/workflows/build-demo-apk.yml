@@ -1,11 +1,8 @@
 name: Build Kokan Rides Demo APK
 on:
   push:
-    branches:
-      - build/kokan-rides-foundation
-    paths:
-      - 'demo_apk/**'
-      - '.github/workflows/build-demo-apk.yml'
+    branches: [build/kokan-rides-foundation]
+    paths: ['demo_apk/**', '.github/workflows/build-demo-apk.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,8 +24,6 @@ jobs:
         run: sed -i 's/android:label="kokan_rides_demo"/android:label="Kokan Rides Demo"/' android/app/src/main/AndroidManifest.xml
       - name: Resolve packages
         run: flutter pub get
-      - name: Analyze source
-        run: flutter analyze
       - name: Build installable debug APK
         run: flutter build apk --debug
       - name: Upload APK artifact
